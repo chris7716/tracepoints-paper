@@ -28,7 +28,7 @@ def load_means(path):
         for r in csv.DictReader(f, delimiter="\t"):
             rows += 1
             m = method_of(r)
-            if r["memory_mode"] != "high" or m is None:
+            if r["memory_mode"] != os.environ.get("TRACEPOINTS_SIM_MODE", "high") or m is None:
                 continue
             key = (int(r["l"]), m, float(r["e"]))
             if key in means:
@@ -43,7 +43,7 @@ def load_means(path):
 
 def main():
     data_dir = os.environ.get("TRACEPOINTS_DATA_DIR", "data")
-    means = load_means(os.path.join(data_dir, "simulated-data", "benchmark.results.tsv"))
+    means = load_means(os.path.join(data_dir, "simulated-data", os.environ.get("TRACEPOINTS_SIM_TABLE", "benchmark.results.gap-affine2p.tsv")))
     missing = [(l, m, e) for l, _ in LENGTHS for m in METHODS for e in ERRORS if (l, m, e) not in means]
     if missing:
         sys.exit(f"[make_table_s3] ERROR: missing cells {missing}")

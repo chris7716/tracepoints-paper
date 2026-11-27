@@ -11,7 +11,13 @@ data_dir <- Sys.getenv("TRACEPOINTS_DATA_DIR", unset = "data")
 fig_dir <- Sys.getenv("TRACEPOINTS_FIG_DIR", unset = "paper/figures")
 
 # Read data
-data <- read_tsv(file.path(data_dir, "simulated-data", "benchmark.results.tsv"), show_col_types = FALSE)
+# Simulation table and its memory mode (paper: gap-affine2p v4, adaptive without Low)
+sim_table <- Sys.getenv("TRACEPOINTS_SIM_TABLE", unset = "benchmark.results.gap-affine2p.tsv")
+sim_mode <- Sys.getenv("TRACEPOINTS_SIM_MODE", unset = "high")
+data <- read_tsv(file.path(data_dir, "simulated-data", sim_table), show_col_types = FALSE)
+message("Simulation table: ", sim_table, ", memory mode ", sim_mode, ", ", nrow(data), " rows")
+# Figure S14 (FASTGA .1aln) stays on the edit-distance table: ALNtoPAF is unit-cost only
+data_edit <- read_tsv(file.path(data_dir, "simulated-data", "benchmark.results.edit.tsv"), show_col_types = FALSE)
 
 # Byte-size axis labels: adaptive SI unit with one decimal, but drop a trailing ".0"
 # (e.g. "1.0 MB" -> "1 MB", "500.0 kB" -> "500 kB"). This avoids ggplot's default
@@ -36,7 +42,7 @@ common_theme <- theme_bw(base_size = 15) +
   )
 
 # =============================================================================
-# Figure S2: Effect of δ parameter on compression ratio
+# Figure S3: Effect of δ parameter on compression ratio
 # =============================================================================
 
 # Parameter sweeps: EB-TP/DB-TP vary the threshold (delta, b); FL-TP varies the
@@ -52,7 +58,7 @@ length_cols    <- setNames(c("#fdd0a2", "#fdae6b", "#fd8d3c",
                              "#f16913", "#d94801", "#7f2704"), as.character(fastga_levels))
 
 df_delta <- data %>%
-  filter(memory_mode == "high") %>%
+  filter(memory_mode == sim_mode) %>%
   filter((tp_type == "standard" & mc %in% delta_levels) |
          (tp_type == "fastga"   & mc %in% fastga_levels) |
          (tp_type == "fastga-no-diff" & mc %in% fastga_levels)) %>%
@@ -110,16 +116,16 @@ p_delta <- ggplot() +
   theme(axis.text.x = element_text(angle = 45, vjust = 1, hjust = 1),
         legend.box = "vertical", legend.spacing.y = unit(12, "pt"))
 
-ggsave(file.path(fig_dir, "figS2_delta_effect.pdf"), p_delta, width = 10, height = 8.3, bg = "white")
+ggsave(file.path(fig_dir, "figS3_delta_effect.pdf"), p_delta, width = 10, height = 8.3, bg = "white")
 
-message("Figure S2 saved: figS2_delta_effect.pdf")
+message("Figure S3 saved: figS3_delta_effect.pdf")
 
 # =============================================================================
-# Figure S3: Number of tracepoints comparison
+# Figure S7: Number of tracepoints comparison
 # =============================================================================
 
 df_tp_counts <- data %>%
-  filter(memory_mode == "high") %>%
+  filter(memory_mode == sim_mode) %>%
   filter((tp_type == "fastga" & mc == 100) | (tp_type == "standard" & mc == 32)) %>%
   filter(e %in% c(0.001, 0.01, 0.05, 0.10, 0.20)) %>%
   mutate(
@@ -175,12 +181,12 @@ p_tp_counts <- wrap_plots(
   ncol = 2) +
   plot_layout(guides = "collect", axis_titles = "collect") & theme(legend.position = "bottom")
 
-ggsave(file.path(fig_dir, "figS3_tracepoint_counts.pdf"), p_tp_counts, width = 10, height = 6, bg = "white")
+ggsave(file.path(fig_dir, "figS7_tracepoint_counts.pdf"), p_tp_counts, width = 10, height = 6, bg = "white")
 
-message("Figure S3 saved: figS3_tracepoint_counts.pdf")
+message("Figure S7 saved: figS7_tracepoint_counts.pdf")
 
 # =============================================================================
-# Figure S4: Alignment score distributions, raw and length-normalized, by target
+# Figure S11: Alignment score distributions, raw and length-normalized, by target
 # =============================================================================
 
 score_dir <- file.path(data_dir, "real-data")
@@ -249,17 +255,17 @@ p_scores <- ggplot(df_scores_binned,
   common_theme +
   guides(fill = guide_legend(nrow = 1))
 
-ggsave(file.path(fig_dir, "figS4_score_distributions.pdf"), p_scores, width = 12, height = 7, bg = "white")
+ggsave(file.path(fig_dir, "figS11_score_distributions.pdf"), p_scores, width = 12, height = 7, bg = "white")
 
-message("Figure S4 saved: figS4_score_distributions.pdf")
+message("Figure S11 saved: figS11_score_distributions.pdf")
 
 # =============================================================================
-# Figure S8: Absolute file sizes (simulated data) — complements main Fig 2
+# Figure S2: Absolute file sizes (simulated data) — complements main Fig 2
 # =============================================================================
 library(scales)
 
 df_sizes <- data %>%
-  filter(memory_mode == "high") %>%
+  filter(memory_mode == sim_mode) %>%
   filter((tp_type == "fastga" & mc == 100) |
          (tp_type == "fastga-no-diff" & mc == 100) |
          (tp_type == "standard" & mc == 32)) %>%
@@ -389,11 +395,11 @@ p_sizes <- p_sizes_row1 / p_sizes_row2 +
   theme(legend.position = "bottom") &
   guides(fill = guide_legend(nrow = 1))   # one row, matching Fig 2 (compression_ratios)
 
-ggsave(file.path(fig_dir, "figS8_absolute_sizes.pdf"), p_sizes, width = 10, height = 6, bg = "white")
-message("Figure S8 saved: figS8_absolute_sizes.pdf")
+ggsave(file.path(fig_dir, "figS2_absolute_sizes.pdf"), p_sizes, width = 10, height = 6, bg = "white")
+message("Figure S2 saved: figS2_absolute_sizes.pdf")
 
 # =============================================================================
-# Figure S11: FL-TP implementation/format comparison (cigzip TPA vs FASTGA .1aln)
+# Figure S14: FL-TP implementation/format comparison (cigzip TPA vs FASTGA .1aln)
 # Both share the SAME FL-TP segmentation (trace spacing 100); they differ only in
 # the storage format and the reconstruction tool (cigzip, Rust, TPA vs FASTGA, C,
 # .1aln), with and without per-segment diffs. This isolates the implementation
@@ -409,7 +415,7 @@ impl_colors <- c("FL-TP TPA"    = "#762a83", "FL-TP 1aln"    = "#d95f02",
 impl_log_major <- as.vector(outer(c(1, 2, 5), 10^(0:5)))
 impl_log_minor <- as.vector(outer(1:9, 10^(0:5)))
 
-df_impl <- data %>%
+df_impl <- data_edit %>%
   filter(memory_mode == "high", mc == 100,
          tp_type %in% c("fastga", "fastga-no-diff", "fastga-native", "fastga-native-nodiff")) %>%
   filter(e %in% c(0.001, 0.01, 0.05, 0.10, 0.20)) %>%
@@ -476,10 +482,10 @@ p_impl <- (p_impl_size / p_impl_time / p_impl_mem) +
   theme(legend.position = "bottom") &
   guides(fill = guide_legend(nrow = 1))
 
-ggsave(file.path(fig_dir, "figS11_fltp_implementation.pdf"), p_impl, width = 10, height = 9, bg = "white")
-message("Figure S11 saved: figS11_fltp_implementation.pdf")
+ggsave(file.path(fig_dir, "figS14_fltp_implementation.pdf"), p_impl, width = 10, height = 9, bg = "white")
+message("Figure S14 saved: figS14_fltp_implementation.pdf")
 
 message("\nAll supplementary figures (S1, S2, S3, S7, S10) generated successfully!")
 
 # Crop white margins of the paper PDFs
-if (system2("bash", c("scripts/plotting/crop-pdf.sh", file.path(fig_dir, c("figS2_delta_effect.pdf", "figS3_tracepoint_counts.pdf", "figS4_score_distributions.pdf", "figS8_absolute_sizes.pdf", "figS11_fltp_implementation.pdf")))) != 0) stop("crop-pdf.sh failed")
+if (system2("bash", c("scripts/plotting/crop-pdf.sh", file.path(fig_dir, c("figS3_delta_effect.pdf", "figS7_tracepoint_counts.pdf", "figS11_score_distributions.pdf", "figS2_absolute_sizes.pdf", "figS14_fltp_implementation.pdf")))) != 0) stop("crop-pdf.sh failed")

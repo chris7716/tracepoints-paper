@@ -11,7 +11,7 @@ sim_data_dir <- file.path(data_dir, "simulated-data")
 real_data_dir <- file.path(data_dir, "real-data")
 
 # Read data
-data <- read_tsv(file.path(sim_data_dir, "benchmark.results.tsv"), show_col_types = FALSE)
+data <- read_tsv(file.path(sim_data_dir, "benchmark.results.edit.tsv"), show_col_types = FALSE)
 
 # Filter for b=32 / delta=32 (mc=32) and high memory mode
 df <- data %>%
@@ -227,7 +227,7 @@ if (n_distinct(nd$method) == 2) {
               min(nd_wide$recon_ratio, na.rm = TRUE),
               max(nd_wide$recon_ratio, na.rm = TRUE)))
 } else {
-  cat("  fastga-no-diff rows not present in benchmark.results.tsv yet (rerun code.md).\n")
+  cat("  fastga-no-diff rows not present in benchmark.results.edit.tsv yet (rerun code.md).\n")
 }
 
 cat("\n")

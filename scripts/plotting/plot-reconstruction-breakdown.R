@@ -5,15 +5,19 @@
 # re-alignment (per-segment WFA to rebuild the CIGAR). Stacked bars, default params
 # (FL-TP l=100, EB-TP delta=32, DB-TP b=32), faceted method x sequence length.
 #
-# Input:  data/simulated-data/benchmark.results.tsv
-# Output: paper/figures/figS10_reconstruction_breakdown.pdf
+# Input:  data/simulated-data/$TRACEPOINTS_SIM_TABLE (default benchmark.results.gap-affine2p.tsv)
+# Output: paper/figures/figS8_reconstruction_breakdown.pdf
 # Deps:   tidyverse, ggh4x
 
 suppressPackageStartupMessages({ library(tidyverse); library(ggh4x) })
 
 data_dir <- Sys.getenv("TRACEPOINTS_DATA_DIR", unset = "data")
 fig_dir  <- Sys.getenv("TRACEPOINTS_FIG_DIR", unset = "paper/figures")
-data <- read_tsv(file.path(data_dir, "simulated-data", "benchmark.results.tsv"), show_col_types = FALSE)
+# Simulation table and its memory mode (paper: gap-affine2p v4, adaptive without Low)
+sim_table <- Sys.getenv("TRACEPOINTS_SIM_TABLE", unset = "benchmark.results.gap-affine2p.tsv")
+sim_mode <- Sys.getenv("TRACEPOINTS_SIM_MODE", unset = "high")
+data <- read_tsv(file.path(data_dir, "simulated-data", sim_table), show_col_types = FALSE)
+message("Simulation table: ", sim_table, ", memory mode ", sim_mode, ", ", nrow(data), " rows")
 
 mk <- function(d) d %>% mutate(
   length_label = factor(case_when(l==100~"100 bp", l==1000~"1 Kbp", l==10000~"10 Kbp", l==100000~"100 Kbp"),
@@ -22,7 +26,7 @@ mk <- function(d) d %>% mutate(
 
 # Re-alignment time = decode (FL-TP) / banded heuristic decode (EB-TP, DB-TP), matching
 # the reconstruction reported in Figure 3.
-df <- data %>% filter(memory_mode == "high") %>%
+df <- data %>% filter(memory_mode == sim_mode) %>%
   filter((tp_type == "fastga" & mc == 100) | (tp_type == "fastga-no-diff" & mc == 100) | (tp_type == "standard" & mc == 32)) %>%
   mutate(method = factor(case_when(tp_type == "fastga" ~ "FL-TP TPA",
                                    tp_type == "fastga-no-diff" ~ "FL-TP TPA nd",
@@ -50,8 +54,8 @@ p <- ggplot(long, aes(error_label, t, fill = stage)) +
         axis.text.x = element_text(angle = 45, hjust = 1, size = 9))
 
 dir.create(fig_dir, showWarnings = FALSE, recursive = TRUE)
-ggsave(file.path(fig_dir, "figS10_reconstruction_breakdown.pdf"), p, width = 11, height = 7.5, bg = "white")
-message("Figure saved: ", file.path(fig_dir, "figS10_reconstruction_breakdown.pdf"))
+ggsave(file.path(fig_dir, "figS8_reconstruction_breakdown.pdf"), p, width = 11, height = 7.5, bg = "white")
+message("Figure saved: ", file.path(fig_dir, "figS8_reconstruction_breakdown.pdf"))
 
 # Crop white margins of the paper PDFs
-if (system2("bash", c("scripts/plotting/crop-pdf.sh", file.path(fig_dir, "figS10_reconstruction_breakdown.pdf"))) != 0) stop("crop-pdf.sh failed")
+if (system2("bash", c("scripts/plotting/crop-pdf.sh", file.path(fig_dir, "figS8_reconstruction_breakdown.pdf"))) != 0) stop("crop-pdf.sh failed")

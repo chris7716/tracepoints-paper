@@ -11,8 +11,8 @@
 # decompression time is near 0, can be shown at 0 while the tracepoint times keep
 # their log-like spread.
 #
-# Input:  data/simulated-data/benchmark.results.tsv
-# Output: paper/figures/figS9_space_time_tradeoff.pdf
+# Input:  data/simulated-data/$TRACEPOINTS_SIM_TABLE (default benchmark.results.gap-affine2p.tsv)
+# Output: paper/figures/figS4_space_time_tradeoff.pdf
 # Deps:   tidyverse, ggplot2, scales, ggrepel, ggh4x
 
 suppressPackageStartupMessages({
@@ -25,7 +25,10 @@ suppressPackageStartupMessages({
 data_dir <- Sys.getenv("TRACEPOINTS_DATA_DIR", unset = "data")
 fig_dir  <- Sys.getenv("TRACEPOINTS_FIG_DIR", unset = "paper/figures")
 
-tsv <- file.path(data_dir, "simulated-data", "benchmark.results.tsv")
+# Simulation table and its memory mode (paper: gap-affine2p v4, adaptive without Low)
+sim_table <- Sys.getenv("TRACEPOINTS_SIM_TABLE", unset = "benchmark.results.gap-affine2p.tsv")
+sim_mode <- Sys.getenv("TRACEPOINTS_SIM_MODE", unset = "high")
+tsv <- file.path(data_dir, "simulated-data", sim_table)
 if (!file.exists(tsv)) {
   stop("Simulated TSV not found: ", tsv,
        "\nRun the simulated-data benchmark block in code.md first.")
@@ -51,13 +54,11 @@ mk_labels <- function(d) d %>% mutate(
                        levels = c("0.1%", "1%", "5%", "10%", "20%")))
 
 # Tracepoint parameter sweeps. recon_time = stored-format -> PAF (decompress + decode).
-# Drop the standard edit-distance mc=16 bootstrap warm-up rows and the single-point
-# FASTGA .1aln reference (l=100 only). Cap the FL-TP trace spacing at l=2000.
+# All sweep values (l 100-3000, delta/b 16-1024); the single-point
+# FASTGA .1aln reference (l=100 only) is drawn separately.
 tp <- data %>%
   filter(decompress_correct == TRUE | decompress_correct == "true") %>%
-  filter(!(tp_type == "standard" & mc == 16)) %>%
   filter(!(tp_type %in% c("fastga-native", "fastga-native-nodiff"))) %>%
-  filter(!(tp_type %in% c("fastga", "fastga-no-diff") & mc > 2000)) %>%
   mutate(method = case_when(
            tp_type == "fastga"         ~ "FL-TP TPA",
            tp_type == "fastga-no-diff" ~ "FL-TP TPA nd",
@@ -69,7 +70,7 @@ tp <- data %>%
   transmute(l, e, length_label, error_label, method, mc, size, time, kind = "sweep")
 
 # BGZIP baseline: one point per (length, error)
-base <- data %>% filter(memory_mode == "high") %>% distinct(l, e, .keep_all = TRUE)
+base <- data %>% filter(memory_mode == sim_mode) %>% distinct(l, e, .keep_all = TRUE)
 bgz <- base %>% transmute(l, e, method = "CG BGZIP", mc = NA_real_,
                           size = size_cigar_bgzip_bytes,
                           time = bgzip_decompress_runtime_sec, kind = "base") %>% mk_labels()
@@ -122,8 +123,8 @@ p <- ggplot(allpts, aes(x = size, y = time, color = method, shape = method)) +
   )
 
 dir.create(fig_dir, showWarnings = FALSE, recursive = TRUE)
-ggsave(file.path(fig_dir, "figS9_space_time_tradeoff.pdf"), p, width = 16, height = 15, bg = "white")
-message("Figure saved: ", file.path(fig_dir, "figS9_space_time_tradeoff.pdf"))
+ggsave(file.path(fig_dir, "figS4_space_time_tradeoff.pdf"), p, width = 16, height = 15, bg = "white")
+message("Figure saved: ", file.path(fig_dir, "figS4_space_time_tradeoff.pdf"))
 
 # Crop white margins of the paper PDFs
-if (system2("bash", c("scripts/plotting/crop-pdf.sh", file.path(fig_dir, "figS9_space_time_tradeoff.pdf"))) != 0) stop("crop-pdf.sh failed")
+if (system2("bash", c("scripts/plotting/crop-pdf.sh", file.path(fig_dir, "figS4_space_time_tradeoff.pdf"))) != 0) stop("crop-pdf.sh failed")

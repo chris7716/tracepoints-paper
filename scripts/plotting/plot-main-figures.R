@@ -8,11 +8,15 @@ data_dir <- Sys.getenv("TRACEPOINTS_DATA_DIR", unset = "data")
 fig_dir <- Sys.getenv("TRACEPOINTS_FIG_DIR", unset = "paper/figures")
 
 # Read data
-data <- read_tsv(file.path(data_dir, "simulated-data", "benchmark.results.tsv"), show_col_types = FALSE)
+# Simulation table and its memory mode (paper: gap-affine2p, high)
+sim_table <- Sys.getenv("TRACEPOINTS_SIM_TABLE", unset = "benchmark.results.gap-affine2p.tsv")
+sim_mode <- Sys.getenv("TRACEPOINTS_SIM_MODE", unset = "high")
+data <- read_tsv(file.path(data_dir, "simulated-data", sim_table), show_col_types = FALSE)
+message("Simulation table: ", sim_table, ", memory mode ", sim_mode, ", ", nrow(data), " rows")
 
 # Filter for δ=32 (mc=32) and FL-TP trace spacing 100
 df <- data %>%
-  filter(memory_mode == "high") %>%
+  filter(memory_mode == sim_mode) %>%
   filter((tp_type == "fastga" & mc == 100) |
          (tp_type == "fastga-no-diff" & mc == 100) |
          (tp_type == "standard" & mc == 32))
@@ -165,18 +169,19 @@ ggsave(file.path(fig_dir, "compression_ratios.pdf"), p_comp_3rates, width = 10, 
 message("Figure saved: compression_ratios.pdf")
 
 # =============================================================================
-# Figure 2: Decoding cost (runtime + memory)
+# Supplementary Figures S5 (gap-affine2p) and S6 (edit): reconstruction cost (runtime + memory)
 # =============================================================================
 
 library(patchwork)
 library(cowplot)
 
+draw_cost <- function(data, out) {
+message("Reconstruction cost figure: ", nrow(data), " rows -> ", out)
 df_runtime <- data %>%
-  filter(memory_mode == "high") %>%
+  filter(memory_mode == sim_mode) %>%
   filter((tp_type == "fastga" & mc == 100) |
          (tp_type == "fastga-no-diff" & mc == 100) |
          (tp_type == "standard" & mc == 32)) %>%
-  filter(e %in% c(0.001, 0.01, 0.10)) %>%
   mutate(
     method = factor(
       case_when(
@@ -196,8 +201,10 @@ df_runtime <- data %>%
       ),
       levels = c("100 bp", "1 Kbp", "10 Kbp", "100 Kbp")
     ),
-    error_label = factor(paste0(e * 100, "%"), levels = c("0.1%", "1%", "10%", "20%"))
+    error_label = factor(paste0(e * 100), levels = c("0.1", "1", "5", "10", "20"))
   )
+# ORIGINAL is NA at 100 Kbp 10% and 20% (aligning from scratch exceeded the node memory): no bar there
+stopifnot(nrow(df_runtime) == 4 * 5 * 4, !any(is.na(df_runtime$error_label)))
 
 method_levels <- c("ORIGINAL", "CG BGZIP", "FL-TP", "FL-TP nd", "EB-TP", "DB-TP")
 # Legend display labels carry the stored file format (TPA vs FASTGA .1aln)
@@ -277,106 +284,7 @@ method_colors_5 <- c("ORIGINAL" = "#e41a1c", "CG BGZIP" = "#1b9e77",
                       "FL-TP" = "#7570b3", "FL-TP nd" = "#9e9ac8",
                       "EB-TP" = "#d95f02", "DB-TP" = "#377eb8")
 
-library(ggh4x)
-
-# --- Broken axis for 100 Kb runtime panel ---
-# Transform data: squish the 50-200 gap into a 5-unit visual gap
-break_lower <- 35
-break_upper <- 210
-gap_size <- 5
-offset <- break_upper - break_lower - gap_size  # 145
-
-df_runtime_plot <- df_combined_runtime %>%
-  mutate(
-    runtime_plot = ifelse(length_label == "100 Kbp" & runtime > break_lower,
-                          runtime - offset, runtime)
-  )
-
-# Break indicator (white band + ~ marks on y-axis) only in 100 Kb facet
-break_data <- data.frame(
-  length_label = factor("100 Kbp", levels = c("100 bp", "1 Kbp", "10 Kbp", "100 Kbp"))
-)
-
-
-# Custom breaks/labels for 100 Kb y-axis
-breaks_100kb <- c(seq(0, 30, by = 10), 35, break_lower + gap_size + seq(0, 10, by = 5))
-labels_100kb <- c(as.character(seq(0, 30, by = 10)), "35", as.character(seq(210, 220, by = 5)))
-
-# Runtime panel (top - no x-axis labels/title)
-p_dc_runtime <- ggplot(df_runtime_plot, aes(x = error_label, y = runtime_plot, fill = method)) +
-  geom_bar(stat = "identity", position = position_dodge(width = 0.8), width = 0.7) +
-  # Break indicators: white band + dashed boundary lines (only in 100 Kb facet)
-  geom_rect(data = break_data,
-            aes(xmin = -Inf, xmax = Inf, ymin = break_lower, ymax = break_lower + gap_size),
-            inherit.aes = FALSE, fill = "white") +
-  geom_hline(data = break_data, aes(yintercept = break_lower),
-             linetype = "solid", color = "black", linewidth = 0.5) +
-  geom_hline(data = break_data, aes(yintercept = break_lower + gap_size),
-             linetype = "solid", color = "black", linewidth = 0.5) +
-  facet_wrap(~ length_label, nrow = 1, scales = "free_y") +
-  scale_fill_manual(values = method_colors_5, name = "Method") +
-  scale_y_continuous(expand = expansion(mult = c(0, 0.05))) +
-  facetted_pos_scales(
-    y = list(NULL, NULL, NULL,
-             scale_y_continuous(breaks = breaks_100kb, labels = labels_100kb,
-                                expand = expansion(mult = c(0, 0.05))))
-  ) +
-  labs(x = NULL, y = "Time (sec)") +
-  common_theme +
-  theme(legend.position = "none", axis.text.x = element_blank(), axis.ticks.x = element_blank())
-
-# Memory panel (bottom - with x-axis, unchanged)
-p_dc_memory <- ggplot(df_combined_memory, aes(x = error_label, y = memory_mb, fill = method)) +
-  geom_bar(stat = "identity", position = position_dodge(width = 0.8), width = 0.7) +
-  facet_wrap(~ length_label, nrow = 1, scales = "free_y") +
-  scale_fill_manual(values = method_colors_5, name = "Method") +
-  scale_y_log10(expand = expansion(mult = c(0.02, 0.05)), labels = scales::label_number(scale_cut = scales::cut_short_scale())) +
-  labs(x = "Error rate", y = "Peak memory (MB)") +
-  common_theme +
-  theme(strip.text = element_blank()) +
-  guides(fill = guide_legend(nrow = 1))
-
-# Convert to grobs and align panel widths
-g1_dc <- ggplotGrob(p_dc_runtime)
-g2_dc <- ggplotGrob(p_dc_memory + theme(legend.position = "bottom") + guides(fill = guide_legend(nrow = 1)))
-
-# Interrupt the y-axis line at the break zone for the 100 Kb panel
-# Panel border is rendered on top of geoms, so we overlay white rects on the gtable
-idx_100kb <- which(g1_dc$layout$name == "panel-4-1")
-t_100kb <- g1_dc$layout$t[idx_100kb]
-l_100kb <- g1_dc$layout$l[idx_100kb]
-
-# Convert break zone to NPC (normalized panel coordinates)
-max_y_100kb <- max(df_runtime_plot$runtime_plot[df_runtime_plot$length_label == "100 Kbp"])
-y_expand <- 0.05
-y_range <- max_y_100kb * (1 + y_expand)
-y_npc_lo <- break_lower / y_range
-y_npc_hi <- (break_lower + gap_size) / y_range
-
-# White rects covering left and right panel borders at the break zone
-left_cover <- rectGrob(
-  x = unit(0, "npc"), y = unit(y_npc_lo, "npc"),
-  width = unit(1.5, "mm"), height = unit(y_npc_hi - y_npc_lo, "npc"),
-  just = c("centre", "bottom"), gp = gpar(fill = "white", col = NA)
-)
-right_cover <- rectGrob(
-  x = unit(1, "npc"), y = unit(y_npc_lo, "npc"),
-  width = unit(1.5, "mm"), height = unit(y_npc_hi - y_npc_lo, "npc"),
-  just = c("centre", "bottom"), gp = gpar(fill = "white", col = NA)
-)
-g1_dc <- gtable::gtable_add_grob(g1_dc, left_cover, t = t_100kb, l = l_100kb, name = "break-cover-left")
-g1_dc <- gtable::gtable_add_grob(g1_dc, right_cover, t = t_100kb, l = l_100kb, name = "break-cover-right")
-
-maxWidth_dc <- unit.pmax(g1_dc$widths, g2_dc$widths)
-g1_dc$widths <- maxWidth_dc
-g2_dc$widths <- maxWidth_dc
-p_decoding_cost <- grid.arrange(g1_dc, g2_dc, ncol = 1, heights = c(0.45, 0.55))
-
-ggsave(file.path(fig_dir, "decoding_cost_broken.pdf"), p_decoding_cost, width = 10, height = 6, bg = "white")
-
-message("Figure saved: decoding_cost_broken.pdf")
-
-# --- Log-scale version in milliseconds (Figure 3 in the manuscript) ---
+# --- Supplementary Figures S5 and S6: log-scale time in milliseconds ---
 # Reviewer requested log time axes; ms keeps all values >1 so log bars grow upward.
 log_ticks_major <- as.vector(outer(c(1, 3), 10^(0:6)))
 log_ticks_minor <- as.vector(outer(c(2, 5), 10^(0:6)))
@@ -401,7 +309,7 @@ p_dc_memory_log <- ggplot(df_combined_memory, aes(x = error_label, y = memory_mb
   scale_y_log10(expand = expansion(mult = c(0.02, 0.05)),
                 breaks = log_ticks_major, minor_breaks = log_ticks_minor,
                 labels = scales::label_number(scale_cut = scales::cut_short_scale())) +
-  labs(x = "Error rate", y = "Peak memory (MB)") +
+  labs(x = "Error rate (%)", y = "Peak memory (MB)") +
   common_theme +
   theme(strip.text = element_blank()) +
   guides(fill = guide_legend(nrow = 1))
@@ -414,9 +322,12 @@ p_decoding_cost_log <- (p_dc_runtime_log / p_dc_memory_log) +
   theme(legend.position = "bottom") &
   guides(fill = guide_legend(nrow = 1))
 
-ggsave(file.path(fig_dir, "figS12_decoding_cost.pdf"), p_decoding_cost_log, width = 10, height = 6, bg = "white")
-
-message("Figure saved: figS12_decoding_cost.pdf")
+ggsave(file.path(fig_dir, out), p_decoding_cost_log, width = 10, height = 6, bg = "white")
+message("Figure saved: ", out)
+}
+draw_cost(data, "figS5_decoding_cost.pdf")
+data_edit <- read_tsv(file.path(data_dir, "simulated-data", "benchmark.results.edit.tsv"), show_col_types = FALSE)
+draw_cost(data_edit, "figS6_decoding_cost_edit.pdf")
 
 # Crop white margins of the paper PDFs
-if (system2("bash", c("scripts/plotting/crop-pdf.sh", file.path(fig_dir, c("compression_ratios.pdf", "figS12_decoding_cost.pdf")))) != 0) stop("crop-pdf.sh failed")
+if (system2("bash", c("scripts/plotting/crop-pdf.sh", file.path(fig_dir, c("compression_ratios.pdf", "figS5_decoding_cost.pdf", "figS6_decoding_cost_edit.pdf")))) != 0) stop("crop-pdf.sh failed")

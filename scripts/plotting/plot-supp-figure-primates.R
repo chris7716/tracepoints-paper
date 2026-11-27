@@ -1,6 +1,6 @@
 #!/usr/bin/env Rscript
 
-# Supplementary Figure S5: Primate Pangenome Performance
+# Supplementary Figure S13: Primate Pangenome Performance
 # 2x2 grid showing TPA size, tracepoints, decode time, and peak memory
 # across 16 target genomes ordered by phylogeny
 
@@ -161,7 +161,7 @@ p_peak_memory <- ggplot(df, aes(x = target_label, y = peak_memory_gb, fill = met
   geom_text(data = species_labels_df, aes(x = x, y = Inf, label = label),
             inherit.aes = FALSE, vjust = 1.5, size = 3.5, fontface = "plain") +
   color_scale +
-  scale_y_continuous(expand = expansion(mult = c(0, 0.12))) +
+  scale_y_log10(expand = expansion(mult = c(0, 0.15))) +
   labs(x = "Target genome", y = "Peak memory (GiB)") +
   common_theme +
   theme(legend.position = "none", panel.grid.minor = element_blank())
@@ -177,23 +177,10 @@ p_combined <- p_combined +
   theme(plot.tag = element_text(size = 16, face = "bold"))
 
 # Save
-ggsave(file.path(fig_dir, "figS5_primate_performance.pdf"),
+ggsave(file.path(fig_dir, "figS13_primate_performance.pdf"),
        p_combined, width = 12, height = 8, bg = "white", device = cairo_pdf)
 
-# Variant for reviewer: all four panels on log10 scale
-p_tpa_size_log <- p_tpa_size + scale_y_log10(expand = expansion(mult = c(0, 0.15)))
-p_tracepoints_log <- p_tracepoints + scale_y_log10(expand = expansion(mult = c(0, 0.15)))
-p_peak_memory_log <- p_peak_memory + scale_y_log10(expand = expansion(mult = c(0, 0.15)))
-p_combined_alllog <- (p_tpa_size_log + p_tracepoints_log) / (p_decode_time + p_peak_memory_log) +
-  plot_layout(guides = "collect") &
-  theme(legend.position = "bottom")
-p_combined_alllog <- p_combined_alllog +
-  plot_annotation(tag_levels = "A") &
-  theme(plot.tag = element_text(size = 16, face = "bold"))
-ggsave(file.path(fig_dir, "figS5_primate_performance_alllog.pdf"),
-       p_combined_alllog, width = 12, height = 8, bg = "white", device = cairo_pdf)
-
-message("Figure saved: figS5_primate_performance.pdf")
+message("Figure saved: figS13_primate_performance.pdf")
 
 # Print summary statistics
 cat("\n=== Summary Statistics ===\n")
@@ -209,4 +196,4 @@ df %>%
   print()
 
 # Crop white margins of the paper PDFs
-if (system2("bash", c("scripts/plotting/crop-pdf.sh", file.path(fig_dir, "figS5_primate_performance.pdf"))) != 0) stop("crop-pdf.sh failed")
+if (system2("bash", c("scripts/plotting/crop-pdf.sh", file.path(fig_dir, "figS13_primate_performance.pdf"))) != 0) stop("crop-pdf.sh failed")
