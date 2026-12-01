@@ -1,19 +1,19 @@
 #!/usr/bin/env Rscript
 
-# Reviewer request: show how reconstruction (TPA -> PAF) time splits into its two
+# Shows how reconstruction (TPA -> PAF) time splits into its two
 # stages for each case: decompression (reading/decoding the tracepoint streams) and
 # re-alignment (per-segment WFA to rebuild the CIGAR). Stacked bars, default params
 # (FL-TP l=100, EB-TP delta=32, DB-TP b=32), faceted method x sequence length.
 #
 # Input:  data/simulated-data/$TRACEPOINTS_SIM_TABLE (default benchmark.results.gap-affine2p.tsv)
-# Output: paper/figures/figS8_reconstruction_breakdown.pdf
+# Output: paper/figures/figS9_reconstruction_breakdown.pdf
 # Deps:   tidyverse, ggh4x
 
 suppressPackageStartupMessages({ library(tidyverse); library(ggh4x) })
 
 data_dir <- Sys.getenv("TRACEPOINTS_DATA_DIR", unset = "data")
 fig_dir  <- Sys.getenv("TRACEPOINTS_FIG_DIR", unset = "paper/figures")
-# Simulation table and its memory mode (paper: gap-affine2p v4, adaptive without Low)
+# Simulation table and its memory mode (paper: gap-affine2p, high)
 sim_table <- Sys.getenv("TRACEPOINTS_SIM_TABLE", unset = "benchmark.results.gap-affine2p.tsv")
 sim_mode <- Sys.getenv("TRACEPOINTS_SIM_MODE", unset = "high")
 data <- read_tsv(file.path(data_dir, "simulated-data", sim_table), show_col_types = FALSE)
@@ -48,14 +48,14 @@ p <- ggplot(long, aes(error_label, t, fill = stage)) +
   scale_fill_manual(values = c("Decompression" = "#bdbdbd", "Re-alignment" = "#4575b4"),
                     name = NULL, breaks = c("Decompression","Re-alignment")) +
   labs(x = "Error rate", y = "Reconstruction time (sec)") +
-  theme_bw(base_size = 12) +
-  theme(legend.position = "bottom", strip.text = element_text(face = "bold"),
+  theme_bw(base_size = 18) +
+  theme(legend.position = "bottom", strip.text = element_text(face = "bold"), strip.text.y = element_text(face = "bold", size = rel(0.75)),
         panel.grid.minor = element_blank(),
-        axis.text.x = element_text(angle = 45, hjust = 1, size = 9))
+        axis.text.x = element_text(size = rel(0.8)))
 
 dir.create(fig_dir, showWarnings = FALSE, recursive = TRUE)
-ggsave(file.path(fig_dir, "figS8_reconstruction_breakdown.pdf"), p, width = 11, height = 7.5, bg = "white")
-message("Figure saved: ", file.path(fig_dir, "figS8_reconstruction_breakdown.pdf"))
+ggsave(file.path(fig_dir, "figS9_reconstruction_breakdown.pdf"), p, width = 11, height = 7.5, bg = "white")
+message("Figure saved: ", file.path(fig_dir, "figS9_reconstruction_breakdown.pdf"))
 
 # Crop white margins of the paper PDFs
-if (system2("bash", c("scripts/plotting/crop-pdf.sh", file.path(fig_dir, "figS8_reconstruction_breakdown.pdf"))) != 0) stop("crop-pdf.sh failed")
+if (system2("bash", c("scripts/plotting/crop-pdf.sh", file.path(fig_dir, "figS9_reconstruction_breakdown.pdf"))) != 0) stop("crop-pdf.sh failed")

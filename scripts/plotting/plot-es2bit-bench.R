@@ -67,14 +67,15 @@ method_colors <- c(
   "DB-TP"    = "#377eb8"   # blue
 )
 
-common_theme <- theme_bw(base_size = 15) +
+fs <- 1.25   # font scale: text in the included figure close to the text size
+common_theme <- theme_bw(base_size = 15 * fs) +
   theme(
     legend.position   = "bottom",
-    legend.title      = element_text(size = 14, face = "bold"),
-    legend.text       = element_text(size = 13),
-    axis.text         = element_text(size = 13),
-    axis.title        = element_text(size = 15, face = "bold"),
-    strip.text        = element_text(size = 15, face = "bold"),
+    legend.title      = element_text(size = 14 * fs, face = "bold"),
+    legend.text       = element_text(size = 13 * fs),
+    axis.text         = element_text(size = 13 * fs),
+    axis.title        = element_text(size = 15 * fs, face = "bold"),
+    strip.text        = element_text(size = 15 * fs, face = "bold"),
     panel.grid.minor  = element_blank(),
     legend.key.size   = unit(0.5, "cm"),
     legend.margin     = margin(t = -5, unit = "pt")
@@ -174,7 +175,7 @@ p_bits <- ggplot(bits_long, aes(x = eps_label, y = value_plot, fill = series)) +
   scale_y_continuous(breaks = y_breaks, labels = y_labels, expand = expansion(mult = c(0, 0.05))) +
   labs(x = "Error rate", y = "Bits per edit operation", fill = "Method") +
   common_theme +
-  guides(fill = guide_legend(nrow = 1))
+  guides(fill = guide_legend(nrow = 2))
 save_plot(p_bits, "es2bit_bits_per_edit", w = 10, h = 8)
 save_plot(combo_plot(df, "disk_B_per_e", "gz_B_per_e", "Bytes per edit operation"),
           "es2bit_bytes_per_edit", w = 10, h = 8)
@@ -184,7 +185,7 @@ df_no_cigar <- df %>% filter(method != "CIGAR TEXT")
 fmt_k <- scales::label_number(scale_cut = scales::cut_short_scale())
 
 decode_panel <- function(dfp, low_max = NULL, show_y = TRUE, show_x = FALSE) {
-  lab_y <- if (show_y) "Decode ns per edit operation" else NULL
+  lab_y <- if (show_y) "Decode ns per edit" else NULL
   lab_x <- if (show_x) "Error rate" else NULL
   if (is.null(low_max)) {
     return(ggplot(dfp, aes(x = eps_label, y = dec_ns_per_e, fill = method)) +

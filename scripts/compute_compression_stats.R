@@ -439,7 +439,7 @@ cat("HUMAN-HUMAN (HPRCv2) DATASET\n")
 cat("-" %>% rep(70) %>% paste0(collapse = ""), "\n\n")
 
 human_data <- read_tsv(file.path(real_data_dir, "hprcv2-25k.benchmark.results.tsv"), show_col_types = FALSE)
-# New 23-col format: num_output_alignments (was num_alignments); cm also carries fastga* methods
+# 23-col format: num_output_alignments; cm also carries fastga* methods
 # (score_* = "NA"); distance column added. Real-data stats use EB/DB only.
 human_data <- human_data %>%
   rename(num_alignments = num_output_alignments) %>%
@@ -485,7 +485,7 @@ cat("PRIMATE-PRIMATE (T2T APES) DATASET\n")
 cat("-" %>% rep(70) %>% paste0(collapse = ""), "\n\n")
 
 primate_data <- read_tsv(file.path(real_data_dir, "t2t-ape-pangenome.benchmark.results.tsv"), show_col_types = FALSE)
-# New 23-col format: num_output_alignments (was num_alignments); cm also carries fastga* methods
+# 23-col format: num_output_alignments; cm also carries fastga* methods
 # (score_* = "NA"); distance column added (EB/DB are gap-affine2p only). Real-data stats use EB/DB
 # only, so drop fastga + the mc=16 warmup and restore the expected column name.
 primate_data <- primate_data %>%

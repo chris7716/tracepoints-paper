@@ -36,6 +36,17 @@ FASTGA_THREADS=$(nproc)
 
 ## Simulated data
 
+```shell
+DIST=gap-affine2p   # or edit
+if [ "$DIST" = edit ]; then
+    aln_args="-a edit-wfa --wfa-memory high"; dist_args="--distance edit"
+    base_mode=high; mem_mode=high; adaptive_args=""; native="fastga-native fastga-native-nodiff"
+else
+    aln_args="-a gap-affine2p-wfa --affine2p-penalties 0,5,8,2,24,1 --wfa-memory high"; dist_args="--distance gap-affine2p --penalties 5,8,2,24,1"
+    base_mode=high; mem_mode=high; adaptive_args=""; native=""
+fi
+```
+
 Generate:
 
 ```shell
@@ -54,8 +65,8 @@ for l in 100 1000 10000 100000; do
     # Generate sequences
     $generate_dataset -n $num_records -l $l -e $e -o $dir_base/simulated-data/seqs/$prefix.seq
 
-    # Generate ordered output with single thread (parallel mode doesn't preserve order)
-    $align_benchmark -i $dir_base/simulated-data/seqs/$prefix.seq -a edit-wfa --wfa-memory high --output $dir_base/simulated-data/alns/$prefix.out -t 1
+    # Generate ordered output with a single thread (parallel mode does not preserve order).
+    $align_benchmark -i $dir_base/simulated-data/seqs/$prefix.seq $aln_args --output $dir_base/simulated-data/alns/$prefix.out -t 1
 
     # Convert SEQ to FASTA
     awk '
@@ -206,10 +217,10 @@ for l in 100 1000 10000 100000; do
             --type standard \
             --complexity-metric edit-distance \
             --max-complexity 9999999 \
-            --distance edit \
-            --memory-mode high \
+            $dist_args \
+            --memory-mode $base_mode \
             -t $(nproc) \
-            > "$baseline_decode_paf" 2> "$baseline_log"
+            > "$baseline_decode_paf" 2> "$baseline_log" || baseline_failed=1
 
         _rep_runtime_raw=$(grep "Elapsed (wall clock)" "$baseline_log" | sed 's/.*: //')
         _rep_runtime=$(echo "$_rep_runtime_raw" | awk -F: '{
@@ -223,6 +234,7 @@ for l in 100 1000 10000 100000; do
     done
     align_runtime=$(echo "scale=6; $align_runtime_sum / $baseline_repeats" | bc -l | sed 's/^\./0./')
     align_memory=$((align_memory_sum / baseline_repeats))
+    [ "${baseline_failed:-0}" = 1 ] && { echo "WARNING: baseline failed for $prefix, recorded NA" >&2; align_runtime=NA; align_memory=NA; baseline_failed=0; }
 
     # Move baseline log to permanent location, cleanup temporary files
     mv "$baseline_log" "$dir_base/simulated-data/alns/$prefix.baseline.log"
@@ -445,7 +457,7 @@ run_benchmark() {
             --max-complexity $mc \
             $cmd_args \
             $strategy_args \
-            --distance edit \
+            $dist_args \
             -t $(nproc) \
             2> "$compress_log" || { guard "compress" $? "$compress_log"; }
         _rep_runtime=$(parse_time_log "$compress_log")
@@ -488,8 +500,8 @@ run_benchmark() {
             --type $tp_type \
             --max-complexity $mc \
             $cmd_args \
-            --distance edit \
-            --memory-mode $memory_mode \
+            $dist_args \
+            --memory-mode $memory_mode $adaptive_args \
             -t $(nproc) \
             > "$decode_paf" 2> "$decode_log" || { guard "decode" $? "$decode_log"; }
         _rep_runtime=$(parse_time_log "$decode_log")
@@ -506,13 +518,13 @@ run_benchmark() {
     if [ ! -s "$score_orig" ]; then
         tmp_orig="$TMP_DIR/orig_score.$full_prefix.tmp.sc"
         $cigzip encode --paf "$input_paf" --type standard --complexity-metric edit-distance \
-            --max-complexity 9999999 --distance edit -t $(nproc) 2>/dev/null \
+            --max-complexity 9999999 $dist_args -t $(nproc) 2>/dev/null \
             | awk -F'\t' "$sc_extract" | sort > "$tmp_orig"
         mv -f "$tmp_orig" "$score_orig"
     fi
     score_recon="$job_scratch/$full_prefix.recon.sc"
     $cigzip encode --paf "$decode_paf" --type standard --complexity-metric edit-distance \
-        --max-complexity 9999999 --distance edit -t $(nproc) 2>/dev/null \
+        --max-complexity 9999999 $dist_args -t $(nproc) 2>/dev/null \
         | awk -F'\t' "$sc_extract" | sort > "$score_recon"
     read num_output_aln score_identical score_improved score_degraded <<< "$(
         join -t$'\t' "$score_orig" "$score_recon" \
@@ -520,8 +532,10 @@ run_benchmark() {
     num_input_aln=$(grep -c . "$input_paf")
     rm -f "$score_recon"
 
+    # pafcheck: decoded CIGARs against the sequences
+    pafcheck_ok=false; $pafcheck --paf "$decode_paf" --sequence-files "$seq_file" --threads $(nproc) > "$job_scratch/$full_prefix.pafcheck.log" 2>&1 && pafcheck_ok=true
     # --- WRITE RESULT TO TEMP FILE ---
-    echo -e "$l\t$e\t$tp_type\t$cm\t$mc\t$memory_mode\t$size_cigar\t$size_cigar_bgzip\t$bgzip_decomp_runtime\t$bgzip_decomp_memory\t$align_runtime\t$align_memory\t$size_tp\t$num_tps\t$encode_runtime\t$encode_memory\t$size_tpa\t$compress_runtime\t$compress_memory\t$decompress_runtime\t$decompress_memory\t$decompress_correct\t$decode_runtime\t$decode_memory\t$num_output_aln\t$score_identical\t$score_improved\t$score_degraded\t$num_input_aln" > "$TMP_DIR/$full_prefix.result.tsv"
+    echo -e "$l\t$e\t$tp_type\t$cm\t$mc\t$memory_mode\t$size_cigar\t$size_cigar_bgzip\t$bgzip_decomp_runtime\t$bgzip_decomp_memory\t$align_runtime\t$align_memory\t$size_tp\t$num_tps\t$encode_runtime\t$encode_memory\t$size_tpa\t$compress_runtime\t$compress_memory\t$decompress_runtime\t$decompress_memory\t$decompress_correct\t$decode_runtime\t$decode_memory\t$num_output_aln\t$score_identical\t$score_improved\t$score_degraded\t$num_input_aln\t$pafcheck_ok" > "$TMP_DIR/$full_prefix.result.tsv"
     
     # Remove full PAF (keep only subsetted version)
     rm -f "$tp_paf_full"
@@ -530,7 +544,7 @@ run_benchmark() {
 }
 
 export -f run_benchmark
-export scratch_dir   # parallel-spawned workers need these in their environment (job_scratch uses them)
+export scratch_dir dist_args adaptive_args   # parallel-spawned workers need these in their environment (job_scratch uses them)
 export FAtoGDB PAFtoALN ALNtoPAF ONEview pafcheck FASTGA_THREADS   # used by the fastga-native (FL-TP FASTGA) branch
 
 # Generate all job parameters
@@ -546,9 +560,9 @@ for l in 100 1000 10000 100000; do
     fi
 
     # Per-condition bootstrap warm-up
-    echo "$l $e standard edit-distance 16 high $dir_base $cigzip $size_cigar $size_cigar_bgzip $bgzip_decomp_runtime $bgzip_decomp_memory $align_runtime $align_memory $TMP_DIR" >> "$TMP_DIR/jobs.txt"
+    echo "$l $e standard edit-distance 16 $mem_mode $dir_base $cigzip $size_cigar $size_cigar_bgzip $bgzip_decomp_runtime $bgzip_decomp_memory $align_runtime $align_memory $TMP_DIR" >> "$TMP_DIR/jobs.txt"
 
-    for tp_type in standard fastga fastga-no-diff fastga-native fastga-native-nodiff; do
+    for tp_type in standard fastga fastga-no-diff $native; do
       if [ "$tp_type" = "fastga" ] || [ "$tp_type" = "fastga-no-diff" ]; then
           cm_list="none"
           mc_list="100 200 300 400 500 1000 1500 2000 2500 3000"
@@ -562,7 +576,7 @@ for l in 100 1000 10000 100000; do
 
       for cm in $cm_list; do
         for mc in $mc_list; do
-          for memory_mode in high; do
+          for memory_mode in $mem_mode; do
             echo "$l $e $tp_type $cm $mc $memory_mode $dir_base $cigzip $size_cigar $size_cigar_bgzip $bgzip_decomp_runtime $bgzip_decomp_memory $align_runtime $align_memory $TMP_DIR" >> "$TMP_DIR/jobs.txt"
           done
         done
@@ -609,7 +623,7 @@ for job_dir in $scratch_dir/jobs/*/; do
 done
 
 # Header
-echo -e "l\te\ttp_type\tcm\tmc\tmemory_mode\tsize_cigar_bytes\tsize_cigar_bgzip_bytes\tbgzip_decompress_runtime_sec\tbgzip_decompress_memory_kb\talign_runtime_sec\talign_memory_kb\tsize_tp_bytes\tnum_tracepoints\tencode_runtime_sec\tencode_memory_kb\tsize_tpa_bytes\tcompress_runtime_sec\tcompress_memory_kb\tdecompress_runtime_sec\tdecompress_memory_kb\tdecompress_correct\tdecode_runtime_sec\tdecode_memory_kb\tnum_output_alignments\tscore_identical\tscore_improved\tscore_degraded\tnum_input_alignments" > "$REPORT"
+echo -e "l\te\ttp_type\tcm\tmc\tmemory_mode\tsize_cigar_bytes\tsize_cigar_bgzip_bytes\tbgzip_decompress_runtime_sec\tbgzip_decompress_memory_kb\talign_runtime_sec\talign_memory_kb\tsize_tp_bytes\tnum_tracepoints\tencode_runtime_sec\tencode_memory_kb\tsize_tpa_bytes\tcompress_runtime_sec\tcompress_memory_kb\tdecompress_runtime_sec\tdecompress_memory_kb\tdecompress_correct\tdecode_runtime_sec\tdecode_memory_kb\tnum_output_alignments\tscore_identical\tscore_improved\tscore_degraded\tnum_input_alignments\tpafcheck_ok" > "$REPORT"
 
 # Merge all results into final report (sorted for reproducibility)
 cat "$TMP_DIR"/*.result.tsv | sort -t$'\t' -k1,1n -k2,2n -k3,3 -k4,4 -k5,5n -k6,6 >> "$REPORT"
@@ -621,6 +635,12 @@ rm -rf $scratch_dir/staged
 
 echo "Benchmark complete. Results in: $REPORT"
 )
+```
+
+We save the report of each run as `data/simulated-data/benchmark.results.$DIST.tsv`:
+
+```shell
+cp $REPORT data/simulated-data/benchmark.results.$DIST.tsv
 ```
 
 ### Indel-skewed check
@@ -678,7 +698,7 @@ done
 
 ### TPA index sizes
 
-Run after the benchmark above, which keeps each job's tp.paf in `encode/`. Reproduces `data/simulated-data/fltp-tpa-index-sizes.tsv` byte for byte (checked 2026-11-06 on the 10k inputs). The real-data file `data/real-data/fltp-tpa-index-sizes.tsv` (2026-08-06) has no recorded command; its per-target tpa_bytes differ from `<ds>.benchmark.results.tsv`, but the totals used in Table S2 agree to 0.0001%.
+Run after the benchmark above, which keeps each job's tp.paf in `encode/`. Reproduces `data/simulated-data/fltp-tpa-index-sizes.tsv` byte for byte on the 10k inputs.
 
 ```shell
 # Index sizes for Supplementary Section 7, from the benchmark's tp.paf (cigzip compress writes <tpa>.idx)
@@ -803,7 +823,7 @@ Length-normalized score distributions (per-base penalty = |score| / alignment bl
 ```shell
 # Same pipeline as above, but instead of histogramming the raw score we keep the
 # alignment block length (PAF col 11) and emit score/length per alignment, then
-# histogram that. Reviewer request: disentangle divergence from alignment length.
+# histogram that, to separate divergence from alignment length.
 
 # HPRCv2
 cd $scratch_dir/hprcv2-25k
@@ -1085,12 +1105,12 @@ run_benchmark_real() {
         tp_type="fastga-no-diff"; cm_args="";                  strategy_args="--strategy huffman-nocomp"
         fastga_contigs_args="--fastga-contigs $scratch_dir/${dataset}-gdb/${dataset}.contigs.tsv"
     elif [ "$cm" = "edit-distance" ]; then
-        tp_type="standard"; cm_args="--complexity-metric $cm"; strategy_args="--strategy huffman-nocomp;2d-delta-nocomp"
+        tp_type="standard"; cm_args="--complexity-metric $cm"; strategy_args="--strategy huffman-nocomp;2d-delta-huffman-nocomp"
     else  # diagonal-distance
         tp_type="standard"; cm_args="--complexity-metric $cm"; strategy_args="--strategy huffman-nocomp;2d-delta-huffman-nocomp"
     fi
 
-    mem_mode="adaptive"
+    mem_mode="high"
 
     # --- ENCODE ---
     \time -v $cigzip encode \
@@ -1443,8 +1463,7 @@ for ds in hprcv2-25k t2t-ape-pangenome; do
 done
 ```
 
-Table 2 (`tab:comprehensive`) rows come from this merged `<ds>.benchmark.results.tsv`:
-`scripts/gen_table2_rows.sh <ds>.benchmark.results.tsv <uncompressed_PAF_GiB>`.
+Table 2 (`tab:comprehensive`) and Table S4 rows come from `<ds>.benchmark.results.tsv` with `scripts/rev2-tmp/table2_rev2.py` (Paper section).
 
 Bgzip decompression benchmark:
 
@@ -1479,34 +1498,44 @@ done
 
 All figures are saved directly to `paper/figures/`.
 
-Main figures (compression ratios + decoding costs, from simulated data):
+Figure 2 (compression ratios) and Supplementary Figures S5 and S6 (reconstruction cost, gap-affine2p and edit), from simulated data:
 
 ```shell
-# Input:  data/simulated-data/benchmark.results.tsv
-# Output: compression_ratios.png/.pdf, decoding_cost.png/.pdf
+# Input:  data/simulated-data/benchmark.results.gap-affine2p.tsv
+# Output: compression_ratios.pdf, figS5_decoding_cost.pdf
 # Deps:   tidyverse, ggplot2, patchwork, cowplot, grid, gridExtra
 Rscript scripts/plotting/plot-main-figures.R
 ```
 
-Supplementary figures S1-S3 (delta effect, tracepoint counts, score distributions):
+Figure 3, Pareto frontier on the real pangenomes (Table 2 time and memory definitions): pareto_real shows six values per method (l = 100, 200, 500, 1000, 2000, 3000; delta, b = 32-1024 in powers of 2), pareto_real_all every tested value (Supplementary Figure S12):
 
 ```shell
-# Input:  data/simulated-data/benchmark.results.tsv
+# Input:  data/real-data/{hprcv2-25k,t2t-ape-pangenome}.benchmark.results.tsv (gap-affine2p rows)
+# Output: pareto_real.pdf, pareto_real_all.pdf
+# Deps:   tidyverse, ggrepel, ggh4x
+Rscript scripts/plotting/plot-pareto-real.R        # pareto_real only
+Rscript scripts/plotting/plot-pareto-real.R all    # also pareto_real_all
+```
+
+Supplementary figures S3, S7, S11, S2 and S14 (delta effect, tracepoint counts, score distributions, absolute sizes, FL-TP formats):
+
+```shell
+# Input:  data/simulated-data/benchmark.results.gap-affine2p.tsv (S14: benchmark.results.edit.tsv)
 #         data/real-data/hprcv2-25k.input-score-frequency.tsv
 #         data/real-data/t2t-ape-pangenome.input-score-frequency.by-target.tsv
 #         data/simulated-data/fltp-tpa-index-sizes.tsv
-# Output: figS1_delta_effect.png/.pdf, figS2_tracepoint_counts.png/.pdf,
-#         figS3_score_distributions.png/.pdf, figS7_absolute_sizes.png/.pdf,
-#         figS10_fltp_implementation.png/.pdf
+# Output: figS3_delta_effect.pdf, figS7_tracepoint_counts.pdf,
+#         figS11_score_distributions.pdf, figS2_absolute_sizes.pdf,
+#         figS14_fltp_implementation.pdf
 # Deps:   tidyverse, ggplot2, patchwork, cowplot, ggh4x
 Rscript scripts/plotting/plot-supp-figures.R
 ```
 
-Supplementary figure with reconstruction time split into decompression and re-alignment:
+Supplementary figure S8, reconstruction time split into decompression and re-alignment:
 
 ```shell
-# Input:  data/simulated-data/benchmark.results.tsv
-# Output: figS9_reconstruction_breakdown.png/.pdf
+# Input:  data/simulated-data/benchmark.results.gap-affine2p.tsv
+# Output: figS8_reconstruction_breakdown.pdf
 # Deps:   tidyverse, ggh4x
 Rscript scripts/plotting/plot-reconstruction-breakdown.R
 ```
@@ -1523,18 +1552,18 @@ Rscript scripts/compute_tpa_vs_1aln.R
 Space-time tradeoff (stored size vs reconstruction time, all methods across their parameter sweeps):
 
 ```shell
-# Input:  data/simulated-data/benchmark.results.tsv
+# Input:  data/simulated-data/benchmark.results.gap-affine2p.tsv
 #   FL-TP (fastga l 100..2000), FL-TP FASTGA (fastga-native l=100), EB-TP/DB-TP (32..1024)
-# Output: space_time_tradeoff.png/.pdf
+# Output: figS4_space_time_tradeoff.pdf
 # Deps:   tidyverse, ggplot2, scales
 Rscript scripts/plotting/plot-tradeoff.R
 ```
 
-Supplementary figure S4 (primate pangenome performance across 16 targets):
+Supplementary figure S13 (primate pangenome performance across 16 targets):
 
 ```shell
 # Input:  data/real-data/t2t-ape-pangenome.benchmark.results.tsv
-# Output: figS4_primate_performance.png/.pdf
+# Output: figS13_primate_performance.pdf
 # Deps:   tidyverse, ggplot2, patchwork
 Rscript scripts/plotting/plot-supp-figure-primates.R
 ```
@@ -1550,12 +1579,13 @@ python3 scripts/plotting/cigar_dotplot.py \
   --max-complexity 10 --fastga-spacing 100 \
   --outdir /tmp/cigar_dotplot_out \
   --cigzip $cigzip
+bash scripts/plotting/crop-pdf.sh paper/figures/cigar_dotplot_combined.pdf   # after copying the combined PDF into the paper
 ```
 
 Generate Supplementary Table with average tracepoints per alignment as a LaTeX tabular:
 
 ```shell
-# Input:  data/simulated-data/benchmark.results.tsv
+# Input:  data/simulated-data/benchmark.results.gap-affine2p.tsv
 # Output: LaTeX tabular on stdout, diagnostics on stderr
 # Deps:   python3 (standard library)
 python3 scripts/make_table_s3.py > table_s4.tex
@@ -1588,7 +1618,6 @@ for l in 100 1000 10000 100000; do
        /^>/{print ">target_" c; print substr($0,2)}
        /^</{print ">query_" c; print substr($0,2); c++}' \
     "$out_dir/${prefix}.seq" > "$out_dir/${prefix}.fa"
-  "$bench" "$out_dir/${prefix}.paf" "$out_dir/${prefix}.fa" 1000 > "$out_dir/${prefix}.summary.tsv"
 done
 
 # 1/5/10/20% from the published zenodo TPAs.
@@ -1605,8 +1634,6 @@ for l in 100 1000 10000 100000; do
     zcat "$fa_gz" > "$fa"
 
     # Encode/decode/verify all four methods; 1000 records per  PAF
-    "$bench" "$paf" "$fa" 1000 > "$out_dir/${prefix}.summary.tsv"
-  done
 done
 
 # Aggregate summaries.

@@ -4,12 +4,12 @@
 # memory = highest peak (decompress or decode), gap-affine2p reconstruction.
 # Rows: reconstruction time, peak memory; columns: human, primates; x = TPA size; each panel its own y range.
 # Dashed: frontier; labels frontier only, repelled next to their points
-# Usage: Rscript scripts/plotting/plot-pareto-real.R [all]   (from the repo root)
-# Output: paper/figures/pareto_real.pdf (l: 6 values, delta/b: 16, 32, 128, 256, 512, 1024; one column)
-#         paper/figures/pareto_real_all.pdf (every tested value, Supp Fig S12; only with 'all')
+# Usage: Rscript scripts/plotting/plot-pareto-real.R   (from the repo root)
+# Output: paper/figures/pareto_real.pdf (every tested value: l 100-3000, delta/b 16-1024; one column)
 suppressPackageStartupMessages({ library(tidyverse); library(ggrepel); library(ggh4x) })
 data_dir <- Sys.getenv("TRACEPOINTS_DATA_DIR", unset = "data")
 fig_dir  <- Sys.getenv("TRACEPOINTS_FIG_DIR", unset = "paper/figures")
+fs <- 1.25   # font scale: text in the included figure close to the text size
 
 # ggrepel 0.9.6 parse: "" must stay an obstacle
 assignInNamespace("not_empty", function(xs) vapply(seq_along(xs), function(i)
@@ -95,12 +95,12 @@ p <- ggplot(d, aes(x, y, color = method, shape = method)) +
   scale_color_manual(values = cols, breaks = lev, name = "Method", drop = FALSE) + scale_shape_manual(values = shp, breaks = lev, name = "Method", drop = FALSE) +
   labs(x = "File size (GiB)", y = NULL) +
   # Text sizes as plot-main-figures.R
-  theme_bw(base_size = 15) +
-  theme(legend.position = "bottom", legend.title = element_text(size = 14, face = "bold"), legend.text = element_text(size = 13),
-        legend.key.size = unit(0.5, "cm"), legend.margin = margin(0, 0, 0, 0), legend.box.spacing = unit(2, "pt"), axis.title.x = element_text(size = 15, face = "bold", margin = margin(t = -1)), panel.grid.minor = element_blank(),
-        axis.text = element_text(size = 12), axis.text.x = element_text(angle = 45, hjust = 1),
-        axis.title = element_text(size = 15, face = "bold"), strip.text = element_text(size = 15, face = "bold"),
-        aspect.ratio = 1, strip.placement.x = "inside", strip.placement.y = "outside", panel.spacing.y = unit(2, "pt"), panel.spacing.x = unit(2, "pt"), strip.switch.pad.grid = unit(0, "pt"), strip.background.y = element_blank(), strip.text.y.left = element_text(size = 15, face = "bold", angle = 90, margin = margin(r = 2, l = 0)))
+  theme_bw(base_size = 15 * fs) +
+  theme(legend.position = "bottom", legend.title = element_text(size = 14 * fs, face = "bold"), legend.text = element_text(size = 13 * fs),
+        legend.key.size = unit(0.5, "cm"), legend.margin = margin(0, 0, 0, 0), legend.box.spacing = unit(2, "pt"), axis.title.x = element_text(size = 15 * fs, face = "bold", margin = margin(t = -1)), panel.grid.minor = element_blank(),
+        axis.text = element_text(size = 12 * fs), axis.text.x = element_text(angle = 45, hjust = 1),
+        axis.title = element_text(size = 15 * fs, face = "bold"), strip.text = element_text(size = 15 * fs, face = "bold"),
+        aspect.ratio = 1, strip.placement.x = "inside", strip.placement.y = "outside", panel.spacing.y = unit(2, "pt"), panel.spacing.x = unit(2, "pt"), strip.switch.pad.grid = unit(0, "pt"), strip.background.y = element_blank(), strip.text.y.left = element_text(size = 15 * fs, face = "bold", angle = 90, margin = margin(r = 2, l = 0)))
 # x = 0 is the panel edge: mute that warning
 n_inf <- 0
 withCallingHandlers(ggsave(file.path(fig_dir, paste0(out, ".pdf")), p, width = w, height = h, bg = "white"),
@@ -109,8 +109,5 @@ message("Muted ", n_inf, " expected 'infinite values' warnings")
 if (system2("bash", c("scripts/plotting/crop-pdf.sh", file.path(fig_dir, paste0(out, ".pdf")))) != 0) stop("crop-pdf.sh failed")
 message("Figure saved: ", file.path(fig_dir, paste0(out, ".pdf")))
 }
-# Main text: subset incl. min and max
-six <- r %>% filter(if_else(method %in% c("EB-TP", "DB-TP"), mc %in% c(16, 32, 128, 256, 512, 1024), mc %in% c(100, 200, 500, 1000, 2000, 3000)))
-draw(six, "pareto_real", 7.5, 7.5)
-# Every tested value: only on request
-if ("all" %in% commandArgs(TRUE)) draw(r, "pareto_real_all", 7.5, 7.5) else message("Skipped pareto_real_all (pass 'all' to draw it)")
+# Figure 3: every tested value
+draw(r, "pareto_real", 7.5, 7.5)
