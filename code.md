@@ -1443,8 +1443,7 @@ echo "  t2t-ape-pangenome: $dir_base/t2t-ape-pangenome.benchmark.results.${suffi
 Real-data tables from the checkpoint rows of the 4 nodes, after the last run_full_real.sh has ended:
 
 ```shell
-# On the laptop
-gather_dir=/home/guarracino/Desktop/Dropbox-ASU/Guarracino/tracepoints/benchmark-r2fix-0269d8f/gather
+gather_dir=gather
 mkdir -p $gather_dir
 for n in tux06 tux07 tux08 tux09; do ssh $n 'cat /scratch/real_benchmark_tmp/ebdb-fltptpa-fltp1aln-r2fix-0269d8f/*.result.tsv' > $gather_dir/$n.tsv; done
 python3 scripts/rev2-tmp/gather_0269d8f.py --dir $gather_dir --write
@@ -1486,7 +1485,7 @@ done
 
 All figures are saved directly to `paper/figures/`.
 
-Figure 2 (compression ratios) and Supplementary Figures S6 and S7 (reconstruction cost, gap-affine2p and edit), from simulated data:
+Supplementary Figures S6 and S7 (reconstruction cost, gap-affine2p and edit), from simulated data:
 
 ```shell
 # Input:  data/simulated-data/benchmark.results.gap-affine2p.tsv
@@ -1495,7 +1494,7 @@ Figure 2 (compression ratios) and Supplementary Figures S6 and S7 (reconstructio
 Rscript scripts/plotting/plot-main-figures.R
 ```
 
-Figure 3, Pareto frontier on the real pangenomes (Table 2 time and memory definitions): pareto_real shows every tested value (l = 100-3000, delta, b = 16-1024). Since 2026-11-27 it replaces the six-value subset and the former Supplementary Figure S13 (user):
+Figure 3, Pareto frontier on the real pangenomes (Table 2 time and memory definitions), every tested value (l = 100-3000, delta, b = 16-1024):
 
 ```shell
 # Input:  data/real-data/{hprcv2-25k,t2t-ape-pangenome}.benchmark.results.tsv (gap-affine2p rows)
@@ -1504,16 +1503,16 @@ Figure 3, Pareto frontier on the real pangenomes (Table 2 time and memory defini
 Rscript scripts/plotting/plot-pareto-real.R
 ```
 
-Supplementary figures S3, S8, S12, S2 and S15 (delta effect, tracepoint counts, score distributions, absolute sizes, FL-TP formats):
+Supplementary Figures S2, S3, S8, S12 and S14 (file sizes, parameter effect, tracepoint counts, score distributions, FL-TP formats):
 
 ```shell
-# Input:  data/simulated-data/benchmark.results.gap-affine2p.tsv (S15: benchmark.results.edit.tsv)
+# Input:  data/simulated-data/benchmark.results.gap-affine2p.tsv (S14: benchmark.results.edit.tsv)
 #         data/real-data/hprcv2-25k.input-score-frequency.tsv
 #         data/real-data/t2t-ape-pangenome.input-score-frequency.by-target.tsv
 #         data/simulated-data/fltp-tpa-index-sizes.tsv
 # Output: figS3_delta_effect.pdf, figS8_tracepoint_counts.pdf,
 #         figS12_score_distributions.pdf, figS2_absolute_sizes.pdf,
-#         figS15_fltp_implementation.pdf
+#         figS14_fltp_implementation.pdf
 # Deps:   tidyverse, ggplot2, patchwork, cowplot, ggh4x
 Rscript scripts/plotting/plot-supp-figures.R
 ```
@@ -1539,10 +1538,10 @@ Rscript scripts/compute_tpa_vs_1aln.R
 Supplementary Figures S4 and S5, space-time trade-off (stored size vs reconstruction time, all methods across their parameter sweeps) under dual affine-gap and edit distance:
 
 ```shell
-# Input:  data/simulated-data/benchmark.results.gap-affine2p.tsv
-#   FL-TP (fastga l 100..2000), FL-TP FASTGA (fastga-native l=100), EB-TP/DB-TP (32..1024)
+# Input:  data/simulated-data/benchmark.results.gap-affine2p.tsv (Figure 2, S4), benchmark.results.edit.tsv (S5)
+#   FL-TP and FL-TP nd (l 100-3000), EB-TP and DB-TP (16-1024); S5 adds the FastGA 1aln points (l=100)
 # Output: space_time_tradeoff.pdf (Figure 2), figS4_space_time_tradeoff.pdf, figS5_space_time_tradeoff_edit.pdf
-# Deps:   tidyverse, ggplot2, scales
+# Deps:   tidyverse, ggplot2, scales, ggrepel
 Rscript scripts/plotting/plot-tradeoff.R
 ```
 
@@ -1575,70 +1574,44 @@ Generate Supplementary Table with average tracepoints per alignment as a LaTeX t
 # Input:  data/simulated-data/benchmark.results.gap-affine2p.tsv
 # Output: LaTeX tabular on stdout, diagnostics on stderr
 # Deps:   python3 (standard library)
-python3 scripts/make_table_s3.py > table_s4.tex
+python3 scripts/make_table_s3.py > table_s3.tex
 ```
 
-## ES-2bit comparison on simulated pangenomes
+## ES-2bit comparison on simulated alignments (Supplementary Section 6)
 
-Compare ES-2bit (drop all `=` ops, store each `I`/`X`/`D` in 2 bits) against FL-TP (l=100), EB-TP (δ=32), and DB-TP (b=32).
+Compare ES-2bit (drop all `=` ops, store each `I`/`X`/`D` in 2 bits) against FL-TP (l=100), FL-TP nd, EB-TP (delta=32) and DB-TP (b=32) on 1,000 alignments per condition.
+
+Inputs, one PAF with `cg:Z:` and one FASTA per condition: the 0.1% sets are simulated here, the 1-20% sets are decoded from the simulated EB-TP TPA files (`sims` holds their `tpas/` and `seqs/`):
 
 ```shell
-zenodo=/home/guarracino/Desktop/Dropbox-ASU/Guarracino/tracepoints/zenodo/simulated-pangenomes
-tracepoints_dir=/home/guarracino/git/tracepoints
-out_dir=/home/guarracino/Desktop/Dropbox-ASU/Guarracino/tracepoints/es2bit-bench
-mkdir -p "$out_dir"
-
-cargo build --release --manifest-path "$tracepoints_dir/Cargo.toml" --example es2bit_bench
-bench=$tracepoints_dir/target/release/examples/es2bit_bench
-
-# WFA2-lib tools + PAF converter, used to synthesise the 0.1% set (see below).
-generate_dataset=/moosefs/guarracino/git/WFA2-lib/bin/generate_dataset
-align_benchmark=/moosefs/guarracino/git/WFA2-lib/bin/align_benchmark
-out_to_paf=$dir_base/scripts/out-to-paf.py
-
+sims=simulated-pangenomes   # tpas/ (EB-TP delta=128 TPA of the 1-20% sets) and seqs/ (their FASTA)
+in=es2bit-bench/in; mkdir -p $in
 for l in 100 1000 10000 100000; do
   prefix="set_${l}_0001"
-  $generate_dataset -n 1000 -l "$l" -e 0.001 -o "$out_dir/${prefix}.seq"
-  $align_benchmark -i "$out_dir/${prefix}.seq" -a edit-wfa --wfa-memory high --output "$out_dir/${prefix}.out" -t 1
-  python3 "$out_to_paf" "$out_dir/${prefix}.out" "$out_dir/${prefix}.paf"
-  awk 'BEGIN{c=1}
-       /^>/{print ">target_" c; print substr($0,2)}
-       /^</{print ">query_" c; print substr($0,2); c++}' \
-    "$out_dir/${prefix}.seq" > "$out_dir/${prefix}.fa"
-done
-
-# 1/5/10/20% from the published zenodo TPAs.
-for l in 100 1000 10000 100000; do
+  $generate_dataset -n 1000 -l "$l" -e 0.001 -o "$in/${prefix}.seq"
+  $align_benchmark -i "$in/${prefix}.seq" -a edit-wfa --wfa-memory high --output "$in/${prefix}.out" -t 1
+  python3 "$out_to_paf" "$in/${prefix}.out" "$in/${prefix}.paf"
+  awk 'BEGIN{c=1} /^>/{print ">target_" c; print substr($0,2)} /^</{print ">query_" c; print substr($0,2); c++}' "$in/${prefix}.seq" > "$in/${prefix}.fa"
   for e in 001 005 010 020; do
-    prefix="set_${l}_${e}"
-    tpa="$zenodo/tpas/${prefix}.standard.edit-distance.128.high.tpa"
-    fa_gz="$zenodo/seqs/${prefix}.fa.gz"
-    paf="$out_dir/${prefix}.paf"
-    fa="$out_dir/${prefix}.fa"
-
-    # TPA → PAF with cg:Z: tags
-    cigzip decompress --input "$tpa" --decode --sequence-files "$fa_gz" --threads $(nproc) > "$paf"
-    zcat "$fa_gz" > "$fa"
-
+    p="set_${l}_${e}"
+    $cigzip decompress --input "$sims/tpas/${p}.standard.edit-distance.128.high.tpa" --decode --sequence-files "$sims/seqs/${p}.fa.gz" --threads $(nproc) > "$in/${p}.paf"
+    zcat "$sims/seqs/${p}.fa.gz" > "$in/${p}.fa"
   done
 done
-
 ```
 
-Bench for the EB-TP/DB-TP second stream `2d-delta-huffman` (zigzag(target - query) with a file-level Huffman table, as TPA writes it). Bench from tracepoints main 42a32a3 (the second-stream change in `examples/es2bit_bench.rs`, tracepoints#38), same inputs as above (`$out_dir/set_*.{paf,fa}.gz`), one file at a time. Timing comes from an idle tux node (tux08), never from a laptop on battery or in power-saver mode.
+Bench with the `es2bit_bench` example of tracepoints 42a32a3 (TPA second stream of EB-TP and DB-TP coded as in the paper, 2D-delta Huffman), then Supplementary Figures S10 and S11:
 
 ```shell
-git -C $tracepoints_dir fetch origin && git -C $tracepoints_dir worktree add ~/git/tracepoints-huffd 42a32a3
-(cd ~/git/tracepoints-huffd && cargo build --release --example es2bit_bench)
-new_out=/home/guarracino/Desktop/Dropbox-ASU/Guarracino/tracepoints/es2bit-bench-huffd
-# timing: same bench built on tux08 (build.sh)
-bench=/scratch/es2bit/src/target/release/examples/es2bit_bench
-ssh tux08 "bash /scratch/es2bit/es2bit_rerun.sh $bench $bench /scratch/es2bit/in /scratch/es2bit/run"
-scp tux08:/scratch/es2bit/run/new/all.tsv "$new_out/tux08/run1.tsv"
-sed '2,$s|^[^\t]*/||' "$new_out/tux08/run1.tsv" > data/simulated-data/es2bit-bench.tsv   # file column = basename
-Rscript scripts/plotting/plot-es2bit-bench.R data/simulated-data/es2bit-bench.tsv "$new_out/plots"
-cp "$new_out/plots/es2bit_decode_ns_per_edit.pdf" paper/figures/figS10_es2bit_decode_ns_per_edit.pdf
-cp "$new_out/plots/es2bit_bits_per_edit.pdf" paper/figures/figS11_es2bit_bits_per_edit.pdf
+git clone https://github.com/GuarracinoLab/tracepoints && git -C tracepoints checkout 42a32a3
+(cd tracepoints && cargo build --release --example es2bit_bench)
+bench=tracepoints/target/release/examples/es2bit_bench
+mkdir -p es2bit-bench/out
+for f in es2bit-bench/in/set_*.paf; do p=$(basename $f .paf); $bench $f es2bit-bench/in/$p.fa 1000 > es2bit-bench/out/$p.summary.tsv; done
+(head -1 es2bit-bench/out/set_100_001.summary.tsv; for f in es2bit-bench/out/set_*.summary.tsv; do tail -n +2 $f; done) | sed '2,$s|^[^\t]*/||' > data/simulated-data/es2bit-bench.tsv   # file column = basename
+Rscript scripts/plotting/plot-es2bit-bench.R data/simulated-data/es2bit-bench.tsv es2bit-bench/plots
+cp es2bit-bench/plots/es2bit_decode_ns_per_edit.pdf paper/figures/figS10_es2bit_decode_ns_per_edit.pdf
+cp es2bit-bench/plots/es2bit_bits_per_edit.pdf paper/figures/figS11_es2bit_bits_per_edit.pdf
 ```
 
 Section 6 numbers come from `scripts/rev2-tmp/paper_numbers.py` (`S6_*` keys, reading `data/simulated-data/es2bit-bench.tsv`).
