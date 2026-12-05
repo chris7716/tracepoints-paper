@@ -1,41 +1,24 @@
 # Tracepoints
 
-Paths:
+Tools and the versions used for the paper (`dir_base` holds inputs, outputs and logs; `scratch_dir` is the node-local disk):
 
 ```shell
 dir_base=/moosefs/guarracino/tracepoints
 scratch_dir=/scratch
 
+# WFA2-lib 8702abe (https://github.com/smarco/WFA2-lib), built with: make BUILD_EXAMPLES=0
 generate_dataset=/moosefs/guarracino/git/WFA2-lib/bin/generate_dataset
-align_benchmark=/moosefs/guarracino/git/WFA2-lib-8702abe/bin/align_benchmark   # WFA2-lib 8702abe (Singletrack #150)
-# To built these two on our HPC
-# unset LIBRARY_PATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH;
-# CC=/usr/bin/gcc BUILD_EXAMPLES=0
-# LD_FLAGS='-Wl,--dynamic-linker=/lib64/ld-linux-x86-64.so.2 -Wl,-rpath,/lib/x86_64-linux-gnu'
-# make
-# To built these two on our HPC
-# unset LIBRARY_PATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH
-# CC=/usr/bin/gcc CXX=/usr/bin/g++ make BUILD_EXAMPLES=0
+align_benchmark=/moosefs/guarracino/git/WFA2-lib-8702abe/bin/align_benchmark
 
 out_to_paf=$dir_base/scripts/out-to-paf.py
-pafcheck=/moosefs/guarracino/git/pafcheck/target/release/pafcheck
-# Run-time tools live on local /scratch, not /home or /gnu (both NFS from octopus01)
-# Copy on each tux: cp -r /moosefs/guarracino/tracepoints/tools-nohome/bin /scratch/tools/   (bgzip; GNU parallel 20230622 for the sims, guix .parallel-real with #!/usr/bin/perl)
-bgzip=$scratch_dir/tools/bin/bgzip   # htslib 1.21, md5 ab00adcb
+pafcheck=/moosefs/guarracino/git/pafcheck/target/release/pafcheck   # https://github.com/AndreaGuarracino/pafcheck
+bgzip=$scratch_dir/tools/bin/bgzip   # htslib 1.21
 
+# cigzip 0269d8f, released as v0.1.0 (https://doi.org/10.5281/zenodo.24872607); it pins tracepoints 059d6c3, tpa a9ee802 and lib_wfa2 c61917a (WFA2-lib 8702abe)
+# git clone https://github.com/AndreaGuarracino/cigzip && cd cigzip && git checkout 0269d8f && cargo build --release
 cigzip=$scratch_dir/cigzip-0269d8f/target/release/cigzip
-# cigzip 0269d8f (on main): lib_wfa2 c61917a (WFA2-lib 8702abe), tracepoints 059d6c3, tpa a9ee802; glibc mallopt (mmap threshold 128 KiB, trim 0);
-# ordered streaming decode and encode (batches of 64 records or 1 Mbp, 8 Gbp in flight for decode, 1 Gbp for encode), so tp.paf and TPA are reproducible;
-# per-thread sequence buffers above 4 MiB freed after use; sequences fetched and CIGAR built per 1 MiB window of segments.
-# Build on each tux (tux07 has no git in non-interactive shells, so clone once on moosefs):
-# git clone https://github.com/AndreaGuarracino/cigzip.git /moosefs/guarracino/git/cigzip-0269d8f && git -C /moosefs/guarracino/git/cigzip-0269d8f checkout 0269d8f2d11eaa43efa3bbc028435a9a15becbe5
-# GIT_SSL_CAINFO=/etc/ssl/certs/ca-certificates.crt CARGO_HTTP_CAINFO=/etc/ssl/certs/ca-certificates.crt CARGO_NET_GIT_FETCH_WITH_CLI=true
-# cp -r /moosefs/guarracino/git/cigzip-0269d8f /scratch/cigzip-0269d8f && cd /scratch/cigzip-0269d8f && bash /moosefs/guarracino/rust-build-fix/build.sh
-#   binary md5 b037c871 on tux06-09
 
-# Use tracepoints-dev branch from https://github.com/AndreaGuarracino/FASTGA.git (4cd7242)
-# Built with system gcc and the system libz.so.1 (1.2.13), zlib.h copied to /moosefs, so no /gnu RUNPATH:
-# cp -r /scratch/FASTGA /scratch/FASTGA-nognu && cd /scratch/FASTGA-nognu && make clean && make ZFLAGS="-I/moosefs/guarracino/tracepoints/tools-nohome/zlib/include -L/moosefs/guarracino/tracepoints/tools-nohome/zlib/lib"
+# FastGA fork https://github.com/AndreaGuarracino/FASTGA, branch tracepoints-dev (4cd7242), built with make
 fastga_bin=$scratch_dir/FASTGA-nognu
 FAtoGDB=$fastga_bin/FAtoGDB
 PAFtoALN=$fastga_bin/PAFtoALN
@@ -453,7 +436,6 @@ run_benchmark() {
     size_tp=$(wc -c < "$tp_paf")
     
     # Tracepoints = ';' in the tp:Z: column (13th of $tp_paf) + non-empty tp:Z: fields.
-    # Same count as the awk split() it replaces (A/B 2026-10-25), up to 1.7x faster on FL-TP l=100.
     num_tps=$(( $(cut -f13 "$tp_paf" | tr -cd ';' | wc -c) + $(cut -f13 "$tp_paf" | grep -c '^tp:Z:.') ))
     
     # --- COMPRESS (using subsetted PAF) ---
@@ -1141,7 +1123,6 @@ run_benchmark_real() {
     size_tp=$(wc -c < "$tp_paf")
 
     # Tracepoints = ';' in the tp:Z: column (13th of $tp_paf) + non-empty tp:Z: fields.
-    # Same count as the awk split() it replaces (A/B 2026-10-25), up to 1.7x faster on FL-TP l=100.
     num_tps=$(( $(cut -f13 "$tp_paf" | tr -cd ';' | wc -c) + $(cut -f13 "$tp_paf" | grep -c '^tp:Z:.') ))
 
     # --- COMPRESS ---
@@ -1662,35 +1643,17 @@ cp "$new_out/plots/es2bit_bits_per_edit.pdf" paper/figures/figS11_es2bit_bits_pe
 
 Section 6 numbers come from `scripts/rev2-tmp/paper_numbers.py` (`S6_*` keys, reading `data/simulated-data/es2bit-bench.tsv`).
 
-### Edit density and long indels (Results 4.2, reviewer 2 point 1)
+### Edit density and long indels (Results 4.2)
 
-Edit density, indel lengths and score per input from the CIGARs of the 10 100 Kbp simulated sets, 16 primate and 25 human PAFs (list: name=path, one per line, in /scratch/guarracino/tmp/tracepoints/replay/dens/list.txt on tux09):
-
-```shell
-# tux09
-W=/scratch/guarracino/tmp/tracepoints
-cat $W/replay/dens/list.txt | xargs -P 16 -I{} sh -c 'n=$(echo {} | cut -d= -f1); python3 /home/guarracino/Dropbox/git/tracepoints-paper/scripts/rev2-tmp/density_table.py {} > $W/replay/dens/$n.tsv'
-(head -1 $W/replay/dens/hum_HG00097_hap1.tsv; for f in $W/replay/dens/*.tsv; do tail -n +2 $f; done) > data/edit-density.tsv
-    # 184 lines; edit bases in indels >= 50 bp: human 61.1-64.6%, primates 64.3-70.9%, simulations at most 0.0071%
-cat $W/replay/dens/list.txt | xargs -P 16 -I{} sh -c 'n=$(echo {} | cut -d= -f1); python3 /home/guarracino/Dropbox/git/tracepoints-paper/scripts/rev2-tmp/indel_window_stats.py {} > $W/iws/$n.tsv'
-Rscript scripts/rev2-tmp/plot_indel_window.R $W/iws ~/Desktop/Dropbox-ASU/Guarracino/tracepoints/santiago-indel-window/indel_window
-    # edit bases per 100 bp window, mean | SD: sims 1% 1.0 | 1.0, 5% 5.0 | 2.4, 10% 9.9 | 3.3; human 0.86-1.03 | 18.5-20.9; primates 8.0-16.7 | 103-144
-cp ~/Desktop/Dropbox-ASU/Guarracino/tracepoints/santiago-indel-window/indel_window.per_input.tsv data/edit-window-stats.tsv
-```
-
-Since 2026-11-30 both tables use all 466 human PAFs (user: not 25). One pass per PAF with `scripts/rev2-tmp/edit_stats_one_pass.py` (same rows as density_table.py and indel_window_stats.py, checked identical on HG00097_hap1), run from ~/tracepoints-allhum on the octopus shared home (Slurm 2908406, 2908751 and xargs on octopus01, ~6 h); 24 outputs stayed as .tmp because I edited one.sh while bash was running it (bash reads scripts while executing), all 24 complete by their final log line, renamed by hand.
+Edited bases in indels of at least 50 bp and edited bases per 100 bp window, from the CIGARs of all 466 human and 16 primate PAFs and of the 100 Kbp simulated sets. One pass per input with `scripts/rev2-tmp/edit_stats_one_pass.py` (inputs listed as `name=path`, names starting with `hum_`, `pri_` or `sim_`); `density_table.py` and `indel_window_stats.py` give the same rows in two passes.
 
 ```shell
-# tux09: primates and sims from the earlier run, humans from the shared home
-N=/scratch/guarracino/tmp/tracepoints/edit466; A=/home/guarracino/tracepoints-allhum/out
-cp $W/iws/pri_*.tsv $W/iws/sim_*.tsv $N/iws/; cp $W/replay/dens/pri_*.tsv $W/replay/dens/sim_*.tsv $N/dens/
-for f in $A/*.win.tsv; do cp $f $N/iws/$(basename $f .win.tsv).tsv; done; for f in $A/*.dens.tsv; do cp $f $N/dens/$(basename $f .dens.tsv).tsv; done
-# local
-D=~/Desktop/Dropbox-ASU/Guarracino/tracepoints/edit466; rsync -a tux09:$N/ $D/
-(head -1 $D/dens/hum_HG00097_hap1.tsv; for f in $D/dens/*.tsv; do tail -n +2 $f; done) > data/edit-density.tsv
-Rscript scripts/rev2-tmp/plot_indel_window.R $D/iws $D/indel_window && cp $D/indel_window.per_input.tsv data/edit-window-stats.tsv
-    # pooled human: indel50 62.79% (25 files: 62.91%), window mean 0.920 (0.915), SD 19.13 (19.22); text numbers unchanged (63%, 0.9, 19)
-    # edited bases in the 1% of 100 bp windows with most edits: human 74-79% (466 files), primates 33-41%, gap sims at most 15%
+mkdir -p out iws
+cat list.txt | xargs -P 16 -I{} sh -c 'n=$(echo {} | cut -d= -f1); python3 scripts/rev2-tmp/edit_stats_one_pass.py {} out/$n.dens.tsv out/$n.win.tsv'
+(head -1 out/hum_HG00097_hap1.dens.tsv; for f in out/*.dens.tsv; do tail -n +2 $f; done) > data/edit-density.tsv
+for f in out/*.win.tsv; do cp $f iws/$(basename $f .win.tsv).tsv; done
+Rscript scripts/rev2-tmp/plot_indel_window.R iws indel_window && cp indel_window.per_input.tsv data/edit-window-stats.tsv
+    # pooled: edited bases in indels >= 50 bp 63% (human), 67% (primates); edited bases per 100 bp window mean 0.9 and 11, SD 19 and 125
 ```
 
 ## Paper
@@ -1699,11 +1662,9 @@ Numbers in the text, Tables 2 and S4, and both PDFs, from the current `data/` (`
 
 ```shell
 # Every data-derived number with its place in the text; each must match paper/ (scripts/rev2-tmp/apply_paper_numbers_v2.py writes changed ones)
-python3 scripts/rev2-tmp/paper_numbers.py data > /home/guarracino/Desktop/Dropbox-ASU/Guarracino/tracepoints/paper-numbers.tsv
-    # 153 values
+python3 scripts/rev2-tmp/paper_numbers.py data > paper-numbers.tsv
 # Table 2 rows (printed) and Table S4 rows (written in place into the supplement)
 python3 scripts/rev2-tmp/table2_rev2.py data/real-data/hprcv2-25k.benchmark.results.tsv data/real-data/t2t-ape-pangenome.benchmark.results.tsv paper/sections/04.results.tex paper/paper-supplementary.tex > /home/guarracino/Desktop/Dropbox-ASU/Guarracino/tracepoints/04.results.tex
 bash scripts/_regenerate_pdfs.sh
-    # paper-main.pdf 8 pages, paper-supplementary.pdf 25 pages
 ```
 
