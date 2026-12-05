@@ -7,7 +7,7 @@ dir_base=/moosefs/guarracino/tracepoints
 scratch_dir=/scratch
 
 generate_dataset=/moosefs/guarracino/git/WFA2-lib/bin/generate_dataset
-align_benchmark=/moosefs/guarracino/git/WFA2-lib/bin/align_benchmark
+align_benchmark=/moosefs/guarracino/git/WFA2-lib-8702abe/bin/align_benchmark   # WFA2-lib 8702abe (Singletrack #150)
 # To built these two on our HPC
 # unset LIBRARY_PATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH;
 # CC=/usr/bin/gcc BUILD_EXAMPLES=0
@@ -19,14 +19,24 @@ align_benchmark=/moosefs/guarracino/git/WFA2-lib/bin/align_benchmark
 
 out_to_paf=$dir_base/scripts/out-to-paf.py
 pafcheck=/moosefs/guarracino/git/pafcheck/target/release/pafcheck
-bgzip=/home/guarracino/.local/bin/bgzip
+# Run-time tools live on local /scratch, not /home or /gnu (both NFS from octopus01)
+# Copy on each tux: cp -r /moosefs/guarracino/tracepoints/tools-nohome/bin /scratch/tools/   (bgzip; GNU parallel 20230622 for the sims, guix .parallel-real with #!/usr/bin/perl)
+bgzip=$scratch_dir/tools/bin/bgzip   # htslib 1.21, md5 ab00adcb
 
-cigzip=$scratch_dir/cigzip/target/release/cigzip
-# cigzip branch wfa2-add8f26 (f9daa20: WFA2-lib add8f26 via lib_wfa2 1f8972d), built natively on every node:
-# rm -rf /scratch/cigzip/ && cp /moosefs/guarracino/git/cigzip/ /scratch/cigzip/ -r && cd /scratch/cigzip/ && bash /moosefs/guarracino/rust-build-fix/build.sh
+cigzip=$scratch_dir/cigzip-0269d8f/target/release/cigzip
+# cigzip 0269d8f (on main): lib_wfa2 c61917a (WFA2-lib 8702abe), tracepoints 059d6c3, tpa a9ee802; glibc mallopt (mmap threshold 128 KiB, trim 0);
+# ordered streaming decode and encode (batches of 64 records or 1 Mbp, 8 Gbp in flight for decode, 1 Gbp for encode), so tp.paf and TPA are reproducible;
+# per-thread sequence buffers above 4 MiB freed after use; sequences fetched and CIGAR built per 1 MiB window of segments.
+# Build on each tux (tux07 has no git in non-interactive shells, so clone once on moosefs):
+# git clone https://github.com/AndreaGuarracino/cigzip.git /moosefs/guarracino/git/cigzip-0269d8f && git -C /moosefs/guarracino/git/cigzip-0269d8f checkout 0269d8f2d11eaa43efa3bbc028435a9a15becbe5
+# GIT_SSL_CAINFO=/etc/ssl/certs/ca-certificates.crt CARGO_HTTP_CAINFO=/etc/ssl/certs/ca-certificates.crt CARGO_NET_GIT_FETCH_WITH_CLI=true
+# cp -r /moosefs/guarracino/git/cigzip-0269d8f /scratch/cigzip-0269d8f && cd /scratch/cigzip-0269d8f && bash /moosefs/guarracino/rust-build-fix/build.sh
+#   binary md5 b037c871 on tux06-09
 
-# Use tracepoints-dev branch from https://github.com/AndreaGuarracino/FASTGA.git
-fastga_bin=$scratch_dir/FASTGA
+# Use tracepoints-dev branch from https://github.com/AndreaGuarracino/FASTGA.git (4cd7242)
+# Built with system gcc and the system libz.so.1 (1.2.13), zlib.h copied to /moosefs, so no /gnu RUNPATH:
+# cp -r /scratch/FASTGA /scratch/FASTGA-nognu && cd /scratch/FASTGA-nognu && make clean && make ZFLAGS="-I/moosefs/guarracino/tracepoints/tools-nohome/zlib/include -L/moosefs/guarracino/tracepoints/tools-nohome/zlib/lib"
+fastga_bin=$scratch_dir/FASTGA-nognu
 FAtoGDB=$fastga_bin/FAtoGDB
 PAFtoALN=$fastga_bin/PAFtoALN
 ALNtoPAF=$fastga_bin/ALNtoPAF
@@ -1449,18 +1459,15 @@ echo "  hprcv2-25k:        $dir_base/hprcv2-25k.benchmark.results.${suffix}.tsv"
 echo "  t2t-ape-pangenome: $dir_base/t2t-ape-pangenome.benchmark.results.${suffix}.tsv"
 ```
 
-Assemble the final table from whatever suffixed partials exist into `<ds>.benchmark.results.tsv`.
+Real-data tables from the checkpoint rows of the 4 nodes, after the last run_full_real.sh has ended:
 
-```bash
-dir_base=/moosefs/guarracino/tracepoints
-for ds in hprcv2-25k t2t-ape-pangenome; do
-    out="$dir_base/$ds.benchmark.results.tsv"
-    partials=$(ls "$dir_base/$ds".benchmark.results.*.tsv 2>/dev/null)   # excludes canonical (no middle token)
-    [ -n "$partials" ] || { echo "skip $ds: no partials found" >&2; continue; }
-    head -1 $(echo "$partials" | head -1) > "$out"                       # header
-    tail -q -n +2 $partials | sort >> "$out"                            # bodies from all selections, sorted
-    echo "merged -> $out ($(( $(wc -l < "$out") - 1 )) rows) from: $(basename -a $partials | tr '\n' ' ')"
-done
+```shell
+# On the laptop
+gather_dir=/home/guarracino/Desktop/Dropbox-ASU/Guarracino/tracepoints/benchmark-r2fix-0269d8f/gather
+mkdir -p $gather_dir
+for n in tux06 tux07 tux08 tux09; do ssh $n 'cat /scratch/real_benchmark_tmp/ebdb-fltptpa-fltp1aln-r2fix-0269d8f/*.result.tsv' > $gather_dir/$n.tsv; done
+python3 scripts/rev2-tmp/gather_0269d8f.py --dir $gather_dir --write
+for ds in hprcv2-25k t2t-ape-pangenome; do mv data/real-data/$ds.benchmark.results.r2fix-0269d8f.tsv data/real-data/$ds.benchmark.results.tsv; done
 ```
 
 Table 2 (`tab:comprehensive`) and Table S4 rows come from `<ds>.benchmark.results.tsv` with `scripts/rev2-tmp/table2_rev2.py` (Paper section).
@@ -1498,44 +1505,43 @@ done
 
 All figures are saved directly to `paper/figures/`.
 
-Figure 2 (compression ratios) and Supplementary Figures S5 and S6 (reconstruction cost, gap-affine2p and edit), from simulated data:
+Figure 2 (compression ratios) and Supplementary Figures S6 and S7 (reconstruction cost, gap-affine2p and edit), from simulated data:
 
 ```shell
 # Input:  data/simulated-data/benchmark.results.gap-affine2p.tsv
-# Output: compression_ratios.pdf, figS5_decoding_cost.pdf
+# Output: figS6_decoding_cost.pdf, figS7_decoding_cost_edit.pdf
 # Deps:   tidyverse, ggplot2, patchwork, cowplot, grid, gridExtra
 Rscript scripts/plotting/plot-main-figures.R
 ```
 
-Figure 3, Pareto frontier on the real pangenomes (Table 2 time and memory definitions): pareto_real shows six values per method (l = 100, 200, 500, 1000, 2000, 3000; delta, b = 32-1024 in powers of 2), pareto_real_all every tested value (Supplementary Figure S12):
+Figure 3, Pareto frontier on the real pangenomes (Table 2 time and memory definitions): pareto_real shows every tested value (l = 100-3000, delta, b = 16-1024). Since 2026-11-27 it replaces the six-value subset and the former Supplementary Figure S13 (user):
 
 ```shell
 # Input:  data/real-data/{hprcv2-25k,t2t-ape-pangenome}.benchmark.results.tsv (gap-affine2p rows)
-# Output: pareto_real.pdf, pareto_real_all.pdf
+# Output: pareto_real.pdf
 # Deps:   tidyverse, ggrepel, ggh4x
-Rscript scripts/plotting/plot-pareto-real.R        # pareto_real only
-Rscript scripts/plotting/plot-pareto-real.R all    # also pareto_real_all
+Rscript scripts/plotting/plot-pareto-real.R
 ```
 
-Supplementary figures S3, S7, S11, S2 and S14 (delta effect, tracepoint counts, score distributions, absolute sizes, FL-TP formats):
+Supplementary figures S3, S8, S12, S2 and S15 (delta effect, tracepoint counts, score distributions, absolute sizes, FL-TP formats):
 
 ```shell
-# Input:  data/simulated-data/benchmark.results.gap-affine2p.tsv (S14: benchmark.results.edit.tsv)
+# Input:  data/simulated-data/benchmark.results.gap-affine2p.tsv (S15: benchmark.results.edit.tsv)
 #         data/real-data/hprcv2-25k.input-score-frequency.tsv
 #         data/real-data/t2t-ape-pangenome.input-score-frequency.by-target.tsv
 #         data/simulated-data/fltp-tpa-index-sizes.tsv
-# Output: figS3_delta_effect.pdf, figS7_tracepoint_counts.pdf,
-#         figS11_score_distributions.pdf, figS2_absolute_sizes.pdf,
-#         figS14_fltp_implementation.pdf
+# Output: figS3_delta_effect.pdf, figS8_tracepoint_counts.pdf,
+#         figS12_score_distributions.pdf, figS2_absolute_sizes.pdf,
+#         figS15_fltp_implementation.pdf
 # Deps:   tidyverse, ggplot2, patchwork, cowplot, ggh4x
 Rscript scripts/plotting/plot-supp-figures.R
 ```
 
-Supplementary figure S8, reconstruction time split into decompression and re-alignment:
+Supplementary figure S9, reconstruction time split into decompression and re-alignment:
 
 ```shell
 # Input:  data/simulated-data/benchmark.results.gap-affine2p.tsv
-# Output: figS8_reconstruction_breakdown.pdf
+# Output: figS9_reconstruction_breakdown.pdf
 # Deps:   tidyverse, ggh4x
 Rscript scripts/plotting/plot-reconstruction-breakdown.R
 ```
@@ -1549,12 +1555,12 @@ TPA (with its index) versus FASTGA 1aln totals, Table S2 and Supplementary Secti
 Rscript scripts/compute_tpa_vs_1aln.R
 ```
 
-Space-time tradeoff (stored size vs reconstruction time, all methods across their parameter sweeps):
+Supplementary Figures S4 and S5, space-time trade-off (stored size vs reconstruction time, all methods across their parameter sweeps) under dual affine-gap and edit distance:
 
 ```shell
 # Input:  data/simulated-data/benchmark.results.gap-affine2p.tsv
 #   FL-TP (fastga l 100..2000), FL-TP FASTGA (fastga-native l=100), EB-TP/DB-TP (32..1024)
-# Output: figS4_space_time_tradeoff.pdf
+# Output: space_time_tradeoff.pdf (Figure 2), figS4_space_time_tradeoff.pdf, figS5_space_time_tradeoff_edit.pdf
 # Deps:   tidyverse, ggplot2, scales
 Rscript scripts/plotting/plot-tradeoff.R
 ```
@@ -1633,18 +1639,71 @@ for l in 100 1000 10000 100000; do
     cigzip decompress --input "$tpa" --decode --sequence-files "$fa_gz" --threads $(nproc) > "$paf"
     zcat "$fa_gz" > "$fa"
 
-    # Encode/decode/verify all four methods; 1000 records per  PAF
+  done
 done
 
-# Aggregate summaries.
-head -n 1 "$out_dir/set_100_001.summary.tsv" > "$out_dir/all.tsv"
-for f in "$out_dir"/set_*.summary.tsv; do tail -n +2 "$f" >> "$out_dir/all.tsv"; done
-
-# Plot and compute stats for the paper text.
-Rscript scripts/plotting/plot-es2bit-bench.R "$out_dir/all.tsv" "$out_dir/plots"
-Rscript scripts/compute_es2bit_stats.R "$out_dir/all.tsv"
-
-# Copy figures into the paper (S5 = decode time, S6 = storage bits).
-cp "$out_dir/plots/es2bit_decode_ns_per_edit.pdf" paper/figures/figS5_es2bit_decode_ns_per_edit.pdf
-cp "$out_dir/plots/es2bit_bits_per_edit.pdf" paper/figures/figS6_es2bit_bits_per_edit.pdf
 ```
+
+Bench for the EB-TP/DB-TP second stream `2d-delta-huffman` (zigzag(target - query) with a file-level Huffman table, as TPA writes it). Bench from tracepoints main 42a32a3 (the second-stream change in `examples/es2bit_bench.rs`, tracepoints#38), same inputs as above (`$out_dir/set_*.{paf,fa}.gz`), one file at a time. Timing comes from an idle tux node (tux08), never from a laptop on battery or in power-saver mode.
+
+```shell
+git -C $tracepoints_dir fetch origin && git -C $tracepoints_dir worktree add ~/git/tracepoints-huffd 42a32a3
+(cd ~/git/tracepoints-huffd && cargo build --release --example es2bit_bench)
+new_out=/home/guarracino/Desktop/Dropbox-ASU/Guarracino/tracepoints/es2bit-bench-huffd
+# timing: same bench built on tux08 (build.sh)
+bench=/scratch/es2bit/src/target/release/examples/es2bit_bench
+ssh tux08 "bash /scratch/es2bit/es2bit_rerun.sh $bench $bench /scratch/es2bit/in /scratch/es2bit/run"
+scp tux08:/scratch/es2bit/run/new/all.tsv "$new_out/tux08/run1.tsv"
+sed '2,$s|^[^\t]*/||' "$new_out/tux08/run1.tsv" > data/simulated-data/es2bit-bench.tsv   # file column = basename
+Rscript scripts/plotting/plot-es2bit-bench.R data/simulated-data/es2bit-bench.tsv "$new_out/plots"
+cp "$new_out/plots/es2bit_decode_ns_per_edit.pdf" paper/figures/figS10_es2bit_decode_ns_per_edit.pdf
+cp "$new_out/plots/es2bit_bits_per_edit.pdf" paper/figures/figS11_es2bit_bits_per_edit.pdf
+```
+
+Section 6 numbers come from `scripts/rev2-tmp/paper_numbers.py` (`S6_*` keys, reading `data/simulated-data/es2bit-bench.tsv`).
+
+### Edit density and long indels (Results 4.2, reviewer 2 point 1)
+
+Edit density, indel lengths and score per input from the CIGARs of the 10 100 Kbp simulated sets, 16 primate and 25 human PAFs (list: name=path, one per line, in /scratch/guarracino/tmp/tracepoints/replay/dens/list.txt on tux09):
+
+```shell
+# tux09
+W=/scratch/guarracino/tmp/tracepoints
+cat $W/replay/dens/list.txt | xargs -P 16 -I{} sh -c 'n=$(echo {} | cut -d= -f1); python3 /home/guarracino/Dropbox/git/tracepoints-paper/scripts/rev2-tmp/density_table.py {} > $W/replay/dens/$n.tsv'
+(head -1 $W/replay/dens/hum_HG00097_hap1.tsv; for f in $W/replay/dens/*.tsv; do tail -n +2 $f; done) > data/edit-density.tsv
+    # 184 lines; edit bases in indels >= 50 bp: human 61.1-64.6%, primates 64.3-70.9%, simulations at most 0.0071%
+cat $W/replay/dens/list.txt | xargs -P 16 -I{} sh -c 'n=$(echo {} | cut -d= -f1); python3 /home/guarracino/Dropbox/git/tracepoints-paper/scripts/rev2-tmp/indel_window_stats.py {} > $W/iws/$n.tsv'
+Rscript scripts/rev2-tmp/plot_indel_window.R $W/iws ~/Desktop/Dropbox-ASU/Guarracino/tracepoints/santiago-indel-window/indel_window
+    # edit bases per 100 bp window, mean | SD: sims 1% 1.0 | 1.0, 5% 5.0 | 2.4, 10% 9.9 | 3.3; human 0.86-1.03 | 18.5-20.9; primates 8.0-16.7 | 103-144
+cp ~/Desktop/Dropbox-ASU/Guarracino/tracepoints/santiago-indel-window/indel_window.per_input.tsv data/edit-window-stats.tsv
+```
+
+Since 2026-11-30 both tables use all 466 human PAFs (user: not 25). One pass per PAF with `scripts/rev2-tmp/edit_stats_one_pass.py` (same rows as density_table.py and indel_window_stats.py, checked identical on HG00097_hap1), run from ~/tracepoints-allhum on the octopus shared home (Slurm 2908406, 2908751 and xargs on octopus01, ~6 h); 24 outputs stayed as .tmp because I edited one.sh while bash was running it (bash reads scripts while executing), all 24 complete by their final log line, renamed by hand.
+
+```shell
+# tux09: primates and sims from the earlier run, humans from the shared home
+N=/scratch/guarracino/tmp/tracepoints/edit466; A=/home/guarracino/tracepoints-allhum/out
+cp $W/iws/pri_*.tsv $W/iws/sim_*.tsv $N/iws/; cp $W/replay/dens/pri_*.tsv $W/replay/dens/sim_*.tsv $N/dens/
+for f in $A/*.win.tsv; do cp $f $N/iws/$(basename $f .win.tsv).tsv; done; for f in $A/*.dens.tsv; do cp $f $N/dens/$(basename $f .dens.tsv).tsv; done
+# local
+D=~/Desktop/Dropbox-ASU/Guarracino/tracepoints/edit466; rsync -a tux09:$N/ $D/
+(head -1 $D/dens/hum_HG00097_hap1.tsv; for f in $D/dens/*.tsv; do tail -n +2 $f; done) > data/edit-density.tsv
+Rscript scripts/rev2-tmp/plot_indel_window.R $D/iws $D/indel_window && cp $D/indel_window.per_input.tsv data/edit-window-stats.tsv
+    # pooled human: indel50 62.79% (25 files: 62.91%), window mean 0.920 (0.915), SD 19.13 (19.22); text numbers unchanged (63%, 0.9, 19)
+    # edited bases in the 1% of 100 bp windows with most edits: human 74-79% (466 files), primates 33-41%, gap sims at most 15%
+```
+
+## Paper
+
+Numbers in the text, Tables 2 and S4, and both PDFs, from the current `data/` (`paper/` is the local copy of the Overleaf source).
+
+```shell
+# Every data-derived number with its place in the text; each must match paper/ (scripts/rev2-tmp/apply_paper_numbers_v2.py writes changed ones)
+python3 scripts/rev2-tmp/paper_numbers.py data > /home/guarracino/Desktop/Dropbox-ASU/Guarracino/tracepoints/paper-numbers.tsv
+    # 153 values
+# Table 2 rows (printed) and Table S4 rows (written in place into the supplement)
+python3 scripts/rev2-tmp/table2_rev2.py data/real-data/hprcv2-25k.benchmark.results.tsv data/real-data/t2t-ape-pangenome.benchmark.results.tsv paper/sections/04.results.tex paper/paper-supplementary.tex > /home/guarracino/Desktop/Dropbox-ASU/Guarracino/tracepoints/04.results.tex
+bash scripts/_regenerate_pdfs.sh
+    # paper-main.pdf 8 pages, paper-supplementary.pdf 25 pages
+```
+
