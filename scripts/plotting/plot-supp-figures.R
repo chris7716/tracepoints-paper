@@ -11,32 +11,39 @@ data_dir <- Sys.getenv("TRACEPOINTS_DATA_DIR", unset = "data")
 fig_dir <- Sys.getenv("TRACEPOINTS_FIG_DIR", unset = "paper/figures")
 
 # Read data
-data <- read_tsv(file.path(data_dir, "simulated-data", "benchmark.results.tsv"), show_col_types = FALSE)
+# Simulation table and its memory mode (paper: gap-affine2p, high)
+sim_table <- Sys.getenv("TRACEPOINTS_SIM_TABLE", unset = "benchmark.results.gap-affine2p.tsv")
+sim_mode <- Sys.getenv("TRACEPOINTS_SIM_MODE", unset = "high")
+data <- read_tsv(file.path(data_dir, "simulated-data", sim_table), show_col_types = FALSE)
+message("Simulation table: ", sim_table, ", memory mode ", sim_mode, ", ", nrow(data), " rows")
+# Figure S14 (FASTGA .1aln) stays on the edit-distance table: ALNtoPAF is unit-cost only
+data_edit <- read_tsv(file.path(data_dir, "simulated-data", "benchmark.results.edit.tsv"), show_col_types = FALSE)
 
 # Byte-size axis labels: adaptive SI unit with one decimal, but drop a trailing ".0"
 # (e.g. "1.0 MB" -> "1 MB", "500.0 kB" -> "500 kB"). This avoids ggplot's default
 # whole-unit rounding, which repeated labels like "1 MB"/"2 MB" on narrow ranges.
 bytes_lab <- function(x) sub("\\.0 ", " ", label_bytes(units = "auto_si", accuracy = 0.1)(x))
 
-# Common theme (matching compression_ratios figure)
-common_theme <- theme_bw(base_size = 15) +
+# Common theme
+fs <- 1.25   # font scale: text in the included figure close to the text size
+common_theme <- theme_bw(base_size = 15 * fs) +
   theme(
     legend.position = "bottom",
-    legend.title = element_text(size = 14, face = "bold"),
-    legend.text = element_text(size = 13),
-    axis.text.x = element_text(size = 13),
-    axis.text.y = element_text(size = 13),
-    axis.title = element_text(size = 15, face = "bold"),
-    strip.text = element_text(size = 15, face = "bold"),
-    plot.title = element_text(size = 15, face = "bold", hjust = 0.5),
-    plot.subtitle = element_text(size = 14, hjust = 0.5),
+    legend.title = element_text(size = 14 * fs, face = "bold"),
+    legend.text = element_text(size = 13 * fs),
+    axis.text.x = element_text(size = 13 * fs),
+    axis.text.y = element_text(size = 13 * fs),
+    axis.title = element_text(size = 15 * fs, face = "bold"),
+    strip.text = element_text(size = 15 * fs, face = "bold"),
+    plot.title = element_text(size = 15 * fs, face = "bold", hjust = 0.5),
+    plot.subtitle = element_text(size = 14 * fs, hjust = 0.5),
     panel.grid.minor = element_blank(),
     legend.key.size = unit(0.5, "cm"),
     legend.margin = margin(t = -5, unit = "pt")
   )
 
 # =============================================================================
-# Figure S1: Effect of δ parameter on compression ratio
+# Figure S3: Effect of δ parameter on compression ratio
 # =============================================================================
 
 # Parameter sweeps: EB-TP/DB-TP vary the threshold (delta, b); FL-TP varies the
@@ -44,15 +51,14 @@ common_theme <- theme_bw(base_size = 15) +
 # scales (and legends) via ggnewscale
 library(ggnewscale)
 
-delta_levels  <- c(32, 64, 128, 256, 512, 1024)     # EB-TP (delta), DB-TP (b)
-fastga_levels <- c(100, 200, 300, 500, 1000, 2000)  # FL-TP (trace spacing l)
-threshold_cols <- setNames(c("#9ecae1", "#4292c6", "#08519c",
-                             "#253494", "#6a017a", "#2d004b"), as.character(delta_levels))
-length_cols    <- setNames(c("#fdd0a2", "#fdae6b", "#fd8d3c",
-                             "#f16913", "#d94801", "#7f2704"), as.character(fastga_levels))
+# Every tested value
+delta_levels  <- c(16, 32, 48, 64, 80, 96, 112, 128, 256, 512, 1024)         # EB-TP (delta), DB-TP (b)
+fastga_levels <- c(100, 200, 300, 400, 500, 1000, 1500, 2000, 2500, 3000)  # FL-TP (trace spacing l)
+threshold_cols <- setNames(colorRampPalette(c("#c6dbef", "#4292c6", "#253494", "#2d004b"))(length(delta_levels)), as.character(delta_levels))
+length_cols    <- setNames(colorRampPalette(c("#fdd0a2", "#fd8d3c", "#d94801", "#4d1702"))(length(fastga_levels)), as.character(fastga_levels))
 
 df_delta <- data %>%
-  filter(memory_mode == "high") %>%
+  filter(memory_mode == sim_mode) %>%
   filter((tp_type == "standard" & mc %in% delta_levels) |
          (tp_type == "fastga"   & mc %in% fastga_levels) |
          (tp_type == "fastga-no-diff" & mc %in% fastga_levels)) %>%
@@ -77,11 +83,12 @@ df_delta <- data %>%
       ),
       levels = c("100 bp", "1 Kbp", "10 Kbp", "100 Kbp")
     ),
-    error_label = factor(paste0(e * 100, "%"), levels = c("0.1%", "1%", "5%", "10%", "20%")),
+    error_label = factor(paste0(e * 100), levels = c("0.1", "1", "5", "10", "20")),
     threshold_label = factor(as.character(mc), levels = as.character(delta_levels)),
     spacing_label   = factor(as.character(mc), levels = as.character(fastga_levels))
   )
 
+stopifnot(all(table(df_delta$method) == c(200, 200, 220, 220)))
 df_fltp <- df_delta %>% filter(method %in% c("FL-TP", "FL-TP nd"))
 df_ebdb <- df_delta %>% filter(!method %in% c("FL-TP", "FL-TP nd"))
 
@@ -90,37 +97,34 @@ p_delta <- ggplot() +
   geom_bar(data = df_fltp, aes(x = error_label, y = ratio_tpa, fill = spacing_label),
            stat = "identity", position = position_dodge(width = 0.9), width = 0.78) +
   scale_fill_manual(values = length_cols, name = "Length (l)",
-                    guide = guide_legend(order = 1, nrow = 1)) +
+                    guide = guide_legend(order = 1, nrow = 1, label.position = "bottom")) +
   new_scale_fill() +
   # EB-TP / DB-TP: threshold delta, b -> "Threshold" legend (blue-purple palette)
   geom_bar(data = df_ebdb, aes(x = error_label, y = ratio_tpa, fill = threshold_label),
            stat = "identity", position = position_dodge(width = 0.9), width = 0.78) +
   scale_fill_manual(values = threshold_cols, name = "Threshold (t)",
-                    guide = guide_legend(order = 2, nrow = 1)) +
-  facet_grid2(method ~ length_label, scales = "free_y", independent = "y") +
-  # Denser y ticks: ~0.1 on the large-range panels, finer on the small ones
-  # (free_y panels range from ~0.08 to ~0.7, so a fixed 0.1 step would leave the
-  # smallest panels with a single tick).
+                    guide = guide_legend(order = 2, nrow = 1, label.position = "bottom")) +
+  # One row per sequence length, one column per method: the panels of a row share the y-axis
+  facet_grid(length_label ~ method, scales = "free_y") +
   scale_y_continuous(n.breaks = 8, expand = expansion(mult = c(0, 0.05))) +
   labs(
-    x = "Error rate",
+    x = "Error rate (%)",
     y = "Compression ratio"
   ) +
   common_theme +
-  theme(axis.text.x = element_text(angle = 45, vjust = 1, hjust = 1),
+  theme(
         legend.box = "vertical", legend.spacing.y = unit(12, "pt"))
 
-ggsave(file.path(fig_dir, "figS1_delta_effect.png"), p_delta, width = 10, height = 8.3, dpi = 300, bg = "white")
-ggsave(file.path(fig_dir, "figS1_delta_effect.pdf"), p_delta, width = 10, height = 8.3, bg = "white")
+ggsave(file.path(fig_dir, "figS3_delta_effect.pdf"), p_delta, width = 10.5, height = 10, bg = "white")
 
-message("Figure S1 saved: figS1_delta_effect.png")
+message("Figure S3 saved: figS3_delta_effect.pdf")
 
 # =============================================================================
-# Figure S2: Number of tracepoints comparison
+# Figure S8: Number of tracepoints comparison
 # =============================================================================
 
 df_tp_counts <- data %>%
-  filter(memory_mode == "high") %>%
+  filter(memory_mode == sim_mode) %>%
   filter((tp_type == "fastga" & mc == 100) | (tp_type == "standard" & mc == 32)) %>%
   filter(e %in% c(0.001, 0.01, 0.05, 0.10, 0.20)) %>%
   mutate(
@@ -147,30 +151,49 @@ df_tp_counts <- data %>%
     error_label = factor(paste0(e * 100, "%"), levels = c("0.1%", "1%", "5%", "10%", "20%"))
   )
 
-p_tp_counts <- ggplot(df_tp_counts, aes(x = error_label, y = num_tracepoints, fill = method)) +
-  geom_bar(stat = "identity", position = position_dodge(width = 0.8), width = 0.7) +
-  facet_wrap(~ length_label, nrow = 2, scales = "free_y") +
-  scale_y_log10(labels = scales::comma) +
-  scale_fill_manual(values = c("FL-TP" = "#7570b3", "EB-TP" = "#d95f02", "DB-TP" = "#377eb8"), name = "Method") +
-  labs(
-    x = "Error rate",
-    y = "Number of tracepoints"
-  ) +
-  common_theme +
-  guides(fill = guide_legend(nrow = 1))
+message("Tracepoints per alignment range: ", paste(range(df_tp_counts$num_tracepoints / df_tp_counts$num_input_alignments), collapse = " - "))
+stopifnot(all(df_tp_counts$num_input_alignments > 0))
+# One plot per length, aligned by patchwork
+library(patchwork)
+y_label <- function(x) format(x, big.mark = ",", trim = TRUE, drop0trailing = TRUE, scientific = FALSE)
+pseudo_y <- scale_y_continuous(trans = scales::pseudo_log_trans(sigma = 0.1, base = 10),
+                               breaks = c(0, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000),
+                               labels = y_label, expand = expansion(mult = c(0, 0.05)))
+linear_y <- scale_y_continuous(breaks = scales::breaks_pretty(), labels = y_label,
+                               expand = expansion(mult = c(0, 0.05)))
+linear_y_1kbp <- scale_y_continuous(breaks = seq(0, 10, by = 2), labels = y_label, expand = expansion(mult = c(0, 0.05)))
+pseudo_y_100kbp <- scale_y_continuous(trans = scales::pseudo_log_trans(sigma = 0.1, base = 10),
+                                      breaks = c(0, 1, 10, 100, 1000),
+                                      labels = y_label, expand = expansion(mult = c(0, 0.05)))
+tp_panel <- function(len, sc, bottom, ytext = 1) {
+  d <- df_tp_counts %>% filter(length_label == len)
+  stopifnot(nrow(d) == 15)
+  p <- ggplot(d, aes(x = error_label, y = num_tracepoints / num_input_alignments, fill = method)) +
+    geom_bar(stat = "identity", position = position_dodge(width = 0.8), width = 0.7) +
+    facet_wrap(~ length_label) + sc +
+    scale_fill_manual(values = c("FL-TP" = "#7570b3", "EB-TP" = "#d95f02", "DB-TP" = "#377eb8"), name = "Method") +
+    labs(x = "Error rate", y = "Tracepoints per alignment") + common_theme +
+    theme(axis.text.y = element_text(size = rel(ytext))) + guides(fill = guide_legend(nrow = 1))
+  if (!bottom) p <- p + theme(axis.text.x = element_blank(), axis.ticks.x = element_blank(), axis.title.x = element_blank())
+  p
+}
+p_tp_counts <- wrap_plots(
+  tp_panel("100 bp", linear_y, FALSE), tp_panel("1 Kbp", linear_y_1kbp, FALSE),
+  tp_panel("10 Kbp", pseudo_y, TRUE), tp_panel("100 Kbp", pseudo_y_100kbp, TRUE),
+  ncol = 2) +
+  plot_layout(guides = "collect", axis_titles = "collect") & theme(legend.position = "bottom")
 
-ggsave(file.path(fig_dir, "figS2_tracepoint_counts.png"), p_tp_counts, width = 10, height = 6, dpi = 300, bg = "white")
-ggsave(file.path(fig_dir, "figS2_tracepoint_counts.pdf"), p_tp_counts, width = 10, height = 6, bg = "white")
+ggsave(file.path(fig_dir, "figS8_tracepoint_counts.pdf"), p_tp_counts, width = 10, height = 6, bg = "white")
 
-message("Figure S2 saved: figS2_tracepoint_counts.pdf")
+message("Figure S8 saved: figS8_tracepoint_counts.pdf")
 
 # =============================================================================
-# Figure S3: Alignment score distributions, raw and length-normalized, by target
+# Figure S12: Alignment score distributions, raw and length-normalized, by target
 # =============================================================================
 
 score_dir <- file.path(data_dir, "real-data")
 RAW_LAB <- "|Alignment score|"
-PB_LAB  <- "|Alignment score / alignment length|"
+PB_LAB  <- "|Alignment score| / length"
 
 # Map PanSN target prefix to species. HPRCv2 is all human-vs-human, coloured "Human".
 tgt_species <- function(t) case_when(
@@ -232,155 +255,37 @@ p_scores <- ggplot(df_scores_binned,
   scale_fill_manual(values = species_colors, name = "Target genome") +
   labs(x = NULL, y = "Frequency") +
   common_theme +
-  guides(fill = guide_legend(nrow = 1))
+  guides(fill = guide_legend(nrow = 2))
 
-ggsave(file.path(fig_dir, "figS3_score_distributions.png"), p_scores, width = 12, height = 7, dpi = 300, bg = "white")
-ggsave(file.path(fig_dir, "figS3_score_distributions.pdf"), p_scores, width = 12, height = 7, bg = "white")
+ggsave(file.path(fig_dir, "figS12_score_distributions.pdf"), p_scores, width = 11, height = 8, bg = "white")
 
-message("Figure S3 saved: figS3_score_distributions.pdf")
+message("Figure S12 saved: figS12_score_distributions.pdf")
 
 # =============================================================================
-# Figure S7: Absolute file sizes (simulated data) — complements main Fig 2
+# Figure S2: file sizes at every setting (layout of S3), BGZIP-compressed PAF as a green mark per error rate, log y axis
 # =============================================================================
 library(scales)
-
-df_sizes <- data %>%
-  filter(memory_mode == "high") %>%
-  filter((tp_type == "fastga" & mc == 100) |
-         (tp_type == "fastga-no-diff" & mc == 100) |
-         (tp_type == "standard" & mc == 32)) %>%
-  filter(e %in% c(0.001, 0.01, 0.05, 0.10, 0.20)) %>%
-  mutate(
-    bgzip_bytes = size_cigar_bgzip_bytes,
-    tpa_bytes   = size_tpa_bytes,
-    method = case_when(tp_type == "fastga" ~ "FL-TP",
-                       tp_type == "fastga-no-diff" ~ "FL-TP nd",
-                       cm == "edit-distance" ~ "EB-TP",
-                       cm == "diagonal-distance" ~ "DB-TP"),
-    length_label = factor(
-      case_when(l == 100 ~ "100 bp", l == 1000 ~ "1 Kbp",
-                l == 10000 ~ "10 Kbp", l == 100000 ~ "100 Kbp"),
-      levels = c("100 bp", "1 Kbp", "10 Kbp", "100 Kbp")),
-    error_label = factor(paste0(e * 100, "%"), levels = c("0.1%", "1%", "5%", "10%", "20%"))
-  )
-
-fltp_s <- df_sizes %>% filter(method == "FL-TP") %>%
-  select(l, e, length_label, error_label, bgzip_bytes, fltp_cigzip_tpa = tpa_bytes)
-fltp_nodiff_s <- df_sizes %>% filter(method == "FL-TP nd") %>%
-  select(l, e, length_label, error_label, fltp_nodiff_tpa = tpa_bytes)
-ebtp_s <- df_sizes %>% filter(method == "EB-TP") %>%
-  select(l, e, length_label, error_label, ebtp_tpa = tpa_bytes)
-dbtp_s <- df_sizes %>% filter(method == "DB-TP") %>%
-  select(l, e, length_label, error_label, dbtp_tpa = tpa_bytes)
-
-sizes_wide <- fltp_s %>%
-  left_join(fltp_nodiff_s, by = c("l", "e", "length_label", "error_label")) %>%
-  left_join(ebtp_s, by = c("l", "e", "length_label", "error_label")) %>%
-  left_join(dbtp_s, by = c("l", "e", "length_label", "error_label"))
-
-sizes_long <- sizes_wide %>%
-  pivot_longer(cols = c(bgzip_bytes, fltp_cigzip_tpa, fltp_nodiff_tpa, ebtp_tpa, dbtp_tpa),
-               names_to = "format", values_to = "bytes") %>%
-  mutate(format_label = factor(
-    case_when(format == "bgzip_bytes" ~ "CG BGZIP",
-              format == "fltp_cigzip_tpa" ~ "FL-TP",
-              format == "fltp_nodiff_tpa" ~ "FL-TP nd",
-              format == "ebtp_tpa" ~ "EB-TP",
-              format == "dbtp_tpa" ~ "DB-TP"),
-    levels = c("CG BGZIP", "FL-TP", "FL-TP nd", "EB-TP", "DB-TP")))
-
-size_colors <- scale_fill_manual(
-  values = c("CG BGZIP" = "#1b9e77", "FL-TP" = "#7570b3", "FL-TP nd" = "#54278f",
-             "EB-TP" = "#d95f02", "DB-TP" = "#377eb8"),
-  name = "Method"
-)
-
-# Row 1 (100 bp, 1 Kb): linear free_y, no break needed
-p_sizes_100b <- ggplot(
-    filter(sizes_long, length_label == "100 bp"),
-    aes(x = error_label, y = bytes, fill = format_label)) +
-  geom_bar(stat = "identity", position = position_dodge(width = 0.8), width = 0.7) +
-  facet_wrap(~ length_label, nrow = 1) +
-  size_colors +
-  scale_y_continuous(labels = bytes_lab, n.breaks = 6,
-                     expand = expansion(mult = c(0, 0.1)), minor_breaks = NULL) +
-  labs(x = NULL, y = "File size") +
+bg <- df_delta %>% distinct(length_label, error_label, method, .keep_all = TRUE)
+stopifnot(nrow(bg) == 4 * 5 * 4)
+p_sizes <- ggplot() +
+  geom_col(data = df_fltp, aes(x = error_label, y = size_tpa_bytes, fill = spacing_label), position = position_dodge(width = 0.9), width = 0.78) +
+  scale_fill_manual(values = length_cols, name = "Length (l)", guide = guide_legend(order = 1, nrow = 1, label.position = "bottom")) +
+  new_scale_fill() +
+  geom_col(data = df_ebdb, aes(x = error_label, y = size_tpa_bytes, fill = threshold_label), position = position_dodge(width = 0.9), width = 0.78) +
+  scale_fill_manual(values = threshold_cols, name = "Threshold (t)", guide = guide_legend(order = 2, nrow = 1, label.position = "bottom")) +
+  geom_errorbar(data = bg, aes(x = error_label, ymin = size_cigar_bgzip_bytes, ymax = size_cigar_bgzip_bytes, linetype = "BGZIP PAF"), width = 0.9, linewidth = 1, colour = "#1b9e77") +
+  scale_linetype_manual(values = c(`BGZIP PAF` = "solid"), name = NULL, guide = guide_legend(order = 3, override.aes = list(colour = "#1b9e77"))) +
+  facet_grid(length_label ~ method, scales = "free_y") +
+  # Bars start below the 50 kB floor; squish keeps them instead of dropping them
+  scale_y_log10(labels = label_bytes(units = "auto_si"), limits = c(5e4, NA), oob = squish_infinite, expand = expansion(mult = c(0, 0.05))) +
+  labs(x = "Error rate (%)", y = "File size") +
   common_theme +
-  theme(legend.position = "none", axis.text.x = element_blank(),
-        axis.ticks.x = element_blank(), axis.title.x = element_blank())
-
-# Row 2 (10 Kb, 100 Kb): broken y-axis, per-panel break value
-make_broken_size_panel <- function(df_panel, low_max, high_max,
-                                   low_visual_end = 0.6, gap_visual = 0.03) {
-  high_visual_start <- low_visual_end + gap_visual
-  high_visual_end <- 1.0
-  low_scale <- low_visual_end / low_max
-  high_scale <- (high_visual_end - high_visual_start) / (high_max - low_max)
-  tf <- function(y) ifelse(y <= low_max, y * low_scale,
-                           high_visual_start + (y - low_max) * high_scale)
-
-  df_plot <- df_panel %>% mutate(bytes_plot = tf(pmin(bytes, high_max)))
-
-  # include low_max itself so the break value is labelled, and drop any
-  # pretty() tick that would sit almost on top of it
-  low_ticks  <- pretty(c(0, low_max), n = 4)
-  # drop any tick within half a step of the break, so its label cannot collide with the break label
-  low_step   <- if (length(low_ticks) > 1) diff(low_ticks)[1] else low_max
-  low_ticks  <- low_ticks[low_ticks < low_max - low_step / 2]
-  low_ticks  <- c(low_ticks, low_max)
-  high_ticks <- pretty(c(low_max, high_max), n = 3); high_ticks <- high_ticks[high_ticks > low_max & high_ticks <= high_max]
-  brks   <- c(tf(low_ticks), tf(high_ticks))
-  labs_y <- bytes_lab(c(low_ticks, high_ticks))
-
-  ggplot(df_plot, aes(x = error_label, y = bytes_plot, fill = format_label)) +
-    geom_bar(stat = "identity", position = position_dodge(width = 0.8), width = 0.7) +
-    annotate("rect", xmin = -Inf, xmax = Inf,
-             ymin = low_visual_end, ymax = high_visual_start, fill = "white") +
-    geom_hline(yintercept = low_visual_end,   linewidth = 0.4) +
-    geom_hline(yintercept = high_visual_start, linewidth = 0.4) +
-    facet_wrap(~ length_label, nrow = 1) +
-    size_colors +
-    scale_y_continuous(breaks = brks, labels = labs_y,
-                       expand = expansion(mult = c(0, 0.05))) +
-    labs(x = NULL, y = "File size") +
-    common_theme
-}
-
-# Peak values (bytes): 10 Kb ≈ 16 MB; 100 Kb ≈ 150 MB
-p_sizes_1k <- make_broken_size_panel(filter(sizes_long, length_label == "1 Kbp"),
-                                     low_max = 6.0e5, high_max = 1.8e6) +
-  theme(axis.title.y = element_blank(), axis.text.x = element_blank(),
-        axis.ticks.x = element_blank(), axis.title.x = element_blank())
-
-# No guides="collect" here: the outer composition collects them, and a nested collect
-# would emit a second legend under this row.
-p_sizes_row1 <- p_sizes_100b + p_sizes_1k
-
-
-p_sizes_10k  <- make_broken_size_panel(filter(sizes_long, length_label == "10 Kbp"),
-                                       low_max = 1.5e6,  high_max = 1.7e7)
-p_sizes_100k <- make_broken_size_panel(filter(sizes_long, length_label == "100 Kbp"),
-                                       low_max = 1.1e7, high_max = 1.7e8) +
-  theme(axis.title.y = element_blank())
-
-library(patchwork)
-p_sizes_row2 <- (p_sizes_10k + p_sizes_100k) +
-  plot_layout(guides = "collect") &
-  theme(legend.position = "bottom")
-
-p_sizes_row2 <- p_sizes_row2 & labs(x = "Error rate")
-
-p_sizes <- p_sizes_row1 / p_sizes_row2 +
-  plot_layout(heights = c(0.45, 0.55), guides = "collect") &
-  theme(legend.position = "bottom") &
-  guides(fill = guide_legend(nrow = 1))   # one row, matching Fig 2 (compression_ratios)
-
-ggsave(file.path(fig_dir, "figS7_absolute_sizes.png"), p_sizes, width = 10, height = 6, dpi = 300, bg = "white")
-ggsave(file.path(fig_dir, "figS7_absolute_sizes.pdf"), p_sizes, width = 10, height = 6, bg = "white")
-message("Figure S7 saved: figS7_absolute_sizes.pdf")
+  theme(legend.box = "vertical", legend.margin = margin(0, 0, 0, 0), legend.box.spacing = unit(2, "pt"), legend.spacing.y = unit(4, "pt"))
+ggsave(file.path(fig_dir, "figS2_absolute_sizes.pdf"), p_sizes, width = 10.5, height = 10.5, bg = "white")
+message("Figure S2 saved: figS2_absolute_sizes.pdf")
 
 # =============================================================================
-# Figure S10: FL-TP implementation/format comparison (cigzip TPA vs FASTGA .1aln)
+# Figure S14: FL-TP implementation/format comparison (cigzip TPA vs FASTGA .1aln)
 # Both share the SAME FL-TP segmentation (trace spacing 100); they differ only in
 # the storage format and the reconstruction tool (cigzip, Rust, TPA vs FASTGA, C,
 # .1aln), with and without per-segment diffs. This isolates the implementation
@@ -396,7 +301,7 @@ impl_colors <- c("FL-TP TPA"    = "#762a83", "FL-TP 1aln"    = "#d95f02",
 impl_log_major <- as.vector(outer(c(1, 2, 5), 10^(0:5)))
 impl_log_minor <- as.vector(outer(1:9, 10^(0:5)))
 
-df_impl <- data %>%
+df_impl <- data_edit %>%
   filter(memory_mode == "high", mc == 100,
          tp_type %in% c("fastga", "fastga-no-diff", "fastga-native", "fastga-native-nodiff")) %>%
   filter(e %in% c(0.001, 0.01, 0.05, 0.10, 0.20)) %>%
@@ -409,7 +314,7 @@ df_impl <- data %>%
     length_label = factor(case_when(l == 100 ~ "100 bp", l == 1000 ~ "1 Kbp",
                                     l == 10000 ~ "10 Kbp", l == 100000 ~ "100 Kbp"),
                           levels = c("100 bp", "1 Kbp", "10 Kbp", "100 Kbp")),
-    error_label = factor(paste0(e * 100, "%"), levels = c("0.1%", "1%", "5%", "10%", "20%")),
+    error_label = factor(paste0(e * 100), levels = c("0.1", "1", "5", "10", "20")),
     recon_ms   = (decompress_runtime_sec + decode_runtime_sec) * 1000,
     recon_mb   = pmax(decompress_memory_kb, decode_memory_kb) / 1024
   )
@@ -425,16 +330,16 @@ df_impl <- df_impl %>%
   mutate(size_bytes = size_tpa_bytes + coalesce(idx_bytes, 0))
 
 impl_theme <- common_theme +
-  theme(axis.text.x = element_text(angle = 45, vjust = 1, hjust = 1),
+  theme(
         panel.grid.minor.y = element_line(colour = "grey92", linewidth = 0.3))
 
 p_impl_size <- ggplot(df_impl, aes(error_label, size_bytes, fill = method)) +
   geom_bar(stat = "identity", position = position_dodge(width = 0.8), width = 0.7) +
   facet_wrap(~ length_label, nrow = 1, scales = "free_y") +
   scale_fill_manual(values = impl_colors, name = "Method") +
-  scale_y_continuous(labels = bytes_lab, n.breaks = 6,
+  scale_y_continuous(labels = scales::label_number(scale = 1e-6, drop0trailing = TRUE), n.breaks = 6,
                      expand = expansion(mult = c(0, 0.1))) +
-  labs(x = NULL, y = "File size") + impl_theme +
+  labs(x = NULL, y = "File size (MB)") + impl_theme +
   theme(legend.position = "none", axis.text.x = element_blank(), axis.ticks.x = element_blank())
 
 p_impl_time <- ggplot(df_impl, aes(error_label, recon_ms, fill = method)) +
@@ -444,7 +349,7 @@ p_impl_time <- ggplot(df_impl, aes(error_label, recon_ms, fill = method)) +
   scale_y_log10(expand = expansion(mult = c(0, 0.05)),
                 breaks = impl_log_major, minor_breaks = impl_log_minor,
                 labels = scales::label_number(scale_cut = scales::cut_short_scale())) +
-  labs(x = NULL, y = "Reconstruction time (ms)") + impl_theme +
+  labs(x = NULL, y = "Time (ms)") + impl_theme +
   theme(legend.position = "none", strip.text = element_blank(),
         axis.text.x = element_blank(), axis.ticks.x = element_blank())
 
@@ -455,7 +360,7 @@ p_impl_mem <- ggplot(df_impl, aes(error_label, recon_mb, fill = method)) +
   scale_y_log10(expand = expansion(mult = c(0.02, 0.05)),
                 breaks = impl_log_major, minor_breaks = impl_log_minor,
                 labels = scales::label_number(scale_cut = scales::cut_short_scale())) +
-  labs(x = "Error rate", y = "Peak memory (MB)") + impl_theme +
+  labs(x = "Error rate (%)", y = "Memory (MB)") + impl_theme +
   theme(strip.text = element_blank())
 
 p_impl <- (p_impl_size / p_impl_time / p_impl_mem) +
@@ -463,8 +368,10 @@ p_impl <- (p_impl_size / p_impl_time / p_impl_mem) +
   theme(legend.position = "bottom") &
   guides(fill = guide_legend(nrow = 1))
 
-ggsave(file.path(fig_dir, "figS10_fltp_implementation.png"), p_impl, width = 10, height = 9, dpi = 300, bg = "white")
-ggsave(file.path(fig_dir, "figS10_fltp_implementation.pdf"), p_impl, width = 10, height = 9, bg = "white")
-message("Figure S10 saved: figS10_fltp_implementation.pdf")
+ggsave(file.path(fig_dir, "figS14_fltp_implementation.pdf"), p_impl, width = 10, height = 10, bg = "white")
+message("Figure S14 saved: figS14_fltp_implementation.pdf")
 
-message("\nAll supplementary figures (S1, S2, S3, S7, S10) generated successfully!")
+message("\nSupplementary figures generated")
+
+# Crop white margins of the paper PDFs
+if (system2("bash", c("scripts/plotting/crop-pdf.sh", file.path(fig_dir, c("figS3_delta_effect.pdf", "figS8_tracepoint_counts.pdf", "figS12_score_distributions.pdf", "figS2_absolute_sizes.pdf", "figS14_fltp_implementation.pdf")))) != 0) stop("crop-pdf.sh failed")

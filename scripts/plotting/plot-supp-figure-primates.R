@@ -1,6 +1,6 @@
 #!/usr/bin/env Rscript
 
-# Supplementary Figure S4: Primate Pangenome Performance
+# Supplementary Figure S13: Primate Pangenome Performance
 # 2x2 grid showing TPA size, tracepoints, decode time, and peak memory
 # across 16 target genomes ordered by phylogeny
 
@@ -81,15 +81,16 @@ df <- df %>%
   )
 
 # Common theme (matching main figures)
-common_theme <- theme_bw(base_size = 15) +
+fs <- 1.4   # font scale: text in the included figure close to the text size
+common_theme <- theme_bw(base_size = 15 * fs) +
   theme(
     legend.position = "bottom",
-    legend.title = element_text(size = 14, face = "bold"),
-    legend.text = element_text(size = 13),
-    axis.text.x = element_text(size = 10, angle = 45, hjust = 1),
-    axis.text.y = element_text(size = 13),
-    axis.title = element_text(size = 15, face = "bold"),
-    strip.text = element_text(size = 15, face = "bold"),
+    legend.title = element_text(size = 14 * fs, face = "bold"),
+    legend.text = element_text(size = 13 * fs),
+    axis.text.x = element_text(size = 10 * fs, angle = 45, hjust = 1),
+    axis.text.y = element_text(size = 13 * fs),
+    axis.title = element_text(size = 15 * fs, face = "bold"),
+    strip.text = element_text(size = 15 * fs, face = "bold"),
     panel.grid.minor = element_blank(),
     legend.key.size = unit(0.5, "cm"),
     legend.margin = margin(t = -5, unit = "pt")
@@ -102,7 +103,7 @@ color_scale <- scale_fill_manual(
     "DB-TP TPA (b=32)" = "#08519c", "DB-TP TPA (b=64)" = "#3182bd", "DB-TP TPA (b=128)" = "#6baed6", "DB-TP TPA (b=256)" = "#bdd7e7"
   ),
   name = "Method",
-  guide = guide_legend(nrow = 2, byrow = TRUE)
+  guide = guide_legend(nrow = 4, byrow = FALSE)
 )
 
 # Species group separators (vertical lines between groups)
@@ -138,7 +139,7 @@ p_tracepoints <- ggplot(df, aes(x = target_label, y = tracepoints_m, fill = meth
             inherit.aes = FALSE, vjust = 1.5, size = 3.5, fontface = "plain") +
   color_scale +
   scale_y_continuous(expand = expansion(mult = c(0, 0.12))) +
-  labs(x = NULL, y = "Number of tracepoints (M)") +
+  labs(x = NULL, y = "Tracepoints (M)") +
   common_theme +
   theme(legend.position = "none", axis.text.x = element_blank(), axis.ticks.x = element_blank())
 
@@ -161,7 +162,7 @@ p_peak_memory <- ggplot(df, aes(x = target_label, y = peak_memory_gb, fill = met
   geom_text(data = species_labels_df, aes(x = x, y = Inf, label = label),
             inherit.aes = FALSE, vjust = 1.5, size = 3.5, fontface = "plain") +
   color_scale +
-  scale_y_continuous(expand = expansion(mult = c(0, 0.12))) +
+  scale_y_log10(expand = expansion(mult = c(0, 0.15))) +
   labs(x = "Target genome", y = "Peak memory (GiB)") +
   common_theme +
   theme(legend.position = "none", panel.grid.minor = element_blank())
@@ -174,30 +175,13 @@ p_combined <- (p_tpa_size + p_tracepoints) / (p_decode_time + p_peak_memory) +
 # Add panel labels
 p_combined <- p_combined +
   plot_annotation(tag_levels = "A") &
-  theme(plot.tag = element_text(size = 16, face = "bold"))
+  theme(plot.tag = element_text(size = 16 * fs, face = "bold"))
 
 # Save
-ggsave(file.path(fig_dir, "figS4_primate_performance.png"),
-       p_combined, width = 12, height = 8, dpi = 300, bg = "white")
-ggsave(file.path(fig_dir, "figS4_primate_performance.pdf"),
-       p_combined, width = 12, height = 8, bg = "white", device = cairo_pdf)
+ggsave(file.path(fig_dir, "figS13_primate_performance.pdf"),
+       p_combined, width = 12, height = 9.5, bg = "white", device = cairo_pdf)
 
-# Variant for reviewer: all four panels on log10 scale
-p_tpa_size_log <- p_tpa_size + scale_y_log10(expand = expansion(mult = c(0, 0.15)))
-p_tracepoints_log <- p_tracepoints + scale_y_log10(expand = expansion(mult = c(0, 0.15)))
-p_peak_memory_log <- p_peak_memory + scale_y_log10(expand = expansion(mult = c(0, 0.15)))
-p_combined_alllog <- (p_tpa_size_log + p_tracepoints_log) / (p_decode_time + p_peak_memory_log) +
-  plot_layout(guides = "collect") &
-  theme(legend.position = "bottom")
-p_combined_alllog <- p_combined_alllog +
-  plot_annotation(tag_levels = "A") &
-  theme(plot.tag = element_text(size = 16, face = "bold"))
-ggsave(file.path(fig_dir, "figS4_primate_performance_alllog.png"),
-       p_combined_alllog, width = 12, height = 8, dpi = 300, bg = "white")
-ggsave(file.path(fig_dir, "figS4_primate_performance_alllog.pdf"),
-       p_combined_alllog, width = 12, height = 8, bg = "white", device = cairo_pdf)
-
-message("Figure saved: figS4_primate_performance.png/pdf")
+message("Figure saved: figS13_primate_performance.pdf")
 
 # Print summary statistics
 cat("\n=== Summary Statistics ===\n")
@@ -211,3 +195,6 @@ df %>%
     .groups = "drop"
   ) %>%
   print()
+
+# Crop white margins of the paper PDFs
+if (system2("bash", c("scripts/plotting/crop-pdf.sh", file.path(fig_dir, "figS13_primate_performance.pdf"))) != 0) stop("crop-pdf.sh failed")

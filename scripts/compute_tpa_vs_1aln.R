@@ -10,7 +10,7 @@
 #   data/real-data/fltp-tpa-index-sizes.tsv        idx per target, real pangenomes
 #   data/simulated-data/fltp-tpa-index-sizes.tsv   idx per condition, simulated
 #   data/real-data/*.benchmark.results.tsv         1aln sizes (fastga-native*)
-#   data/simulated-data/benchmark.results.tsv      1aln sizes (fastga-native*)
+#   data/simulated-data/benchmark.results.edit.tsv     1aln sizes (fastga-native*)
 suppressPackageStartupMessages(library(tidyverse))
 d <- Sys.getenv("TRACEPOINTS_DATA_DIR", unset = "data")
 
@@ -37,7 +37,7 @@ real <- idx_real %>% left_join(pair, by = "tpa_cm") %>% left_join(aln_real, by =
 idx_sim <- read_tsv(file.path(d, "simulated-data/fltp-tpa-index-sizes.tsv"), show_col_types = FALSE) %>%
   select(l, e, tpa_cm = tp_type, tpa = tpa_bytes, idx = idx_bytes)
 
-aln_sim <- read_tsv(file.path(d, "simulated-data/benchmark.results.tsv"), show_col_types = FALSE) %>%
+aln_sim <- read_tsv(file.path(d, "simulated-data/benchmark.results.edit.tsv"), show_col_types = FALSE) %>%
   filter(tp_type %in% pair$aln_cm, mc == 100) %>%
   select(l, e, aln_cm = tp_type, aln = size_tpa_bytes)
 

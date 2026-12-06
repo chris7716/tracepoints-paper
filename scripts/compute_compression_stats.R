@@ -11,7 +11,7 @@ sim_data_dir <- file.path(data_dir, "simulated-data")
 real_data_dir <- file.path(data_dir, "real-data")
 
 # Read data
-data <- read_tsv(file.path(sim_data_dir, "benchmark.results.tsv"), show_col_types = FALSE)
+data <- read_tsv(file.path(sim_data_dir, "benchmark.results.edit.tsv"), show_col_types = FALSE)
 
 # Filter for b=32 / delta=32 (mc=32) and high memory mode
 df <- data %>%
@@ -227,7 +227,7 @@ if (n_distinct(nd$method) == 2) {
               min(nd_wide$recon_ratio, na.rm = TRUE),
               max(nd_wide$recon_ratio, na.rm = TRUE)))
 } else {
-  cat("  fastga-no-diff rows not present in benchmark.results.tsv yet (rerun code.md).\n")
+  cat("  fastga-no-diff rows not present in benchmark.results.edit.tsv yet (rerun code.md).\n")
 }
 
 cat("\n")
@@ -439,7 +439,7 @@ cat("HUMAN-HUMAN (HPRCv2) DATASET\n")
 cat("-" %>% rep(70) %>% paste0(collapse = ""), "\n\n")
 
 human_data <- read_tsv(file.path(real_data_dir, "hprcv2-25k.benchmark.results.tsv"), show_col_types = FALSE)
-# New 23-col format: num_output_alignments (was num_alignments); cm also carries fastga* methods
+# 23-col format: num_output_alignments; cm also carries fastga* methods
 # (score_* = "NA"); distance column added. Real-data stats use EB/DB only.
 human_data <- human_data %>%
   rename(num_alignments = num_output_alignments) %>%
@@ -485,7 +485,7 @@ cat("PRIMATE-PRIMATE (T2T APES) DATASET\n")
 cat("-" %>% rep(70) %>% paste0(collapse = ""), "\n\n")
 
 primate_data <- read_tsv(file.path(real_data_dir, "t2t-ape-pangenome.benchmark.results.tsv"), show_col_types = FALSE)
-# New 23-col format: num_output_alignments (was num_alignments); cm also carries fastga* methods
+# 23-col format: num_output_alignments; cm also carries fastga* methods
 # (score_* = "NA"); distance column added (EB/DB are gap-affine2p only). Real-data stats use EB/DB
 # only, so drop fastga + the mc=16 warmup and restore the expected column name.
 primate_data <- primate_data %>%
