@@ -291,10 +291,10 @@ put('sim_100k_FL_faster_count', f'{sum(x < 1 for x in allq)} of {len(allq)}', 'R
 qa = q   # gap-affine2p 100 Kbp sweep
 for e in sorted(qa): print(f'[numbers] gap-affine2p 100 Kbp e={e}: FL/fastest adaptive {min(qa[e]):.2f}-{max(qa[e]):.2f}, FL slower in {sum(x > 1 for x in qa[e])} of {len(qa[e])}', file=sys.stderr)
 if {len(v) for v in qa.values()} != {20}: sys.exit('[numbers] gap-affine2p sims: expected 20 FL settings per rate')
-put('simG_FL_slower', ', '.join(f'{sum(x > 1 for x in qa[e])}' for e in ('0.001', '0.01', '0.05', '0.10', '0.20')), 'Results 4.2, Supp Section 9 (of 20 FL settings at 0.1-20%)')
-put('simG_FL_over_adaptive_max_10_20', f'{max(qa["0.10"] + qa["0.20"]):.1f}', 'Supp Section 9 (R2.1)')
+put('simG_FL_slower', ', '.join(f'{sum(x > 1 for x in qa[e])}' for e in ('0.001', '0.01', '0.05', '0.10', '0.20')), 'not in the current text (of 20 FL settings at 0.1-20%)')
+put('simG_FL_over_adaptive_max_10_20', f'{max(qa["0.10"] + qa["0.20"]):.1f}', 'not in the current text')
 dv = dict((k, v) for k, v, w in out); ft = [[int(x) for x in dv[f'real_{lab}_FL_dominated_time'].split(' of ')] for lab in ('human', 'primate')]
-put('real_FL_dominated_time_total', f'{ft[0][0] + ft[1][0]} of {ft[0][1] + ft[1][1]}', 'Supp Section 9')
+put('real_FL_dominated_time_total', f'{ft[0][0] + ft[1][0]} of {ft[0][1] + ft[1][1]}', 'Results 4.2 (R2.1)')
 mm = [[int(v) for v in dv[f'real_{lab}_FL_dominated_mem'].split(' of ')] for lab in ('human', 'primate')]
 put('real_FL_dominated_mem_total', f'{mm[0][0] + mm[1][0]} of {mm[0][1] + mm[1][1]}', 'Results 4.2 (R2.1)')
 # Results 4.1 (R2.1): FL-TP settings beaten by an adaptive setting (equal or smaller file, faster), 10 and 100 Kbp
